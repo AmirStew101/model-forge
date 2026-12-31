@@ -159,7 +159,7 @@ def check_ai(settings: Settings) -> dict[str, Any]:
         fix = setting_fix("ai_provider", "Choose the AI that works on your notes, if you want one.")
     else:
         detail = "No AI program was found. Everything but Send to AI works without one."
-        fix = setting_fix("ai_provider", "Install Codex, Claude Code or the Gemini CLI, or give a command of your own.")
+        fix = setting_fix("ai_provider", "It works with Codex, Claude Code, the Antigravity CLI and the Gemini CLI, or with a command of your own.")
     return {**result("ai", title, "optional", detail, fix), "options": options, "notices": notices}
 
 

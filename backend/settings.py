@@ -29,13 +29,17 @@ DEFAULTS: dict[str, Any] = {
     "ai.claude.effort": "",
     "ai.gemini.program": "",
     "ai.gemini.model": "",
+    # The user's own decision; the app never turns it on.
+    "ai.gemini.trust_folder": False,
+    "ai.antigravity.program": "",
+    "ai.antigravity.model": "",
     "ai.custom.command": "",
     "ai.custom.model": "",
     "ai_workspace_root": str(WORKSPACE / "ai"),
     "hide_user_name": True,
 }
 FOLDERS = ("checker_dir", "modeling_scripts_dir", "game_dir", "ai_workspace_root")
-AI_PROGRAMS = ("ai.codex.program", "ai.claude.program", "ai.gemini.program")
+AI_PROGRAMS = ("ai.codex.program", "ai.claude.program", "ai.gemini.program", "ai.antigravity.program")
 PROGRAMS = ("python_numpy", "blender", *AI_PROGRAMS)
 # The names from when Codex was the only AI. They are still read, and taken as Codex's.
 OLD_NAMES = {"codex": "ai.codex.program", "ai_model": "ai.codex.model", "ai_effort": "ai.codex.effort"}
@@ -94,6 +98,12 @@ class Settings:
         """Look for the programs in the background, because they take a moment to answer."""
         threading.Thread(target=self.all, name="settings", daemon=True).start()
 
+    def look_again_at(self, provider: str) -> None:
+        """Ask one AI program again now, because the user may just have installed it or signed in."""
+        if provider not in PROVIDERS:
+            raise ForgeError(f"There is no AI called {provider}.", 404)
+        self.ai.look_again_at(provider)
+
     def look_again(self) -> None:
         """Forget what was found, because the user may have installed something or signed in."""
         self._blender = None
@@ -115,10 +125,15 @@ class Settings:
         """What is known about one AI program."""
         return self._ai_states({**DEFAULTS, **self._changed})[provider]
 
+    def ai_program(self, provider: str) -> str | None:
+        """Where an AI program is on this PC; None when it is not there, or when there is no such program."""
+        return self.ai_state(provider).program if provider in PROVIDERS else None
+
     def providers(self) -> list[dict[str, Any]]:
         """Every AI that can be chosen, the ones on this PC first."""
-        states = self._ai_states({**DEFAULTS, **self._changed})
-        return sorted((describe(name, state) for name, state in states.items()), key=lambda entry: not entry["found"])
+        values = {**DEFAULTS, **self._changed}
+        states = self._ai_states(values)
+        return sorted((describe(name, state, values) for name, state in states.items()), key=lambda entry: not entry["found"])
 
     def described(self) -> dict[str, Any]:
         """Every setting, which of the paths exist, what can be chosen for the AI, and what is off and why."""
@@ -159,7 +174,7 @@ class Settings:
         """Why no note can go to the AI, or None."""
         values = self.all()
         chosen = values["ai_provider"]
-        problem = self.edits_problem() or (problem_of(chosen, self.ai_state(chosen)) if chosen else NO_AI)
+        problem = self.edits_problem() or (problem_of(chosen, self.ai_state(chosen), values) if chosen else NO_AI)
         if problem or not values["hide_user_name"]:
             return problem
         return ai_folder_problem(values["ai_workspace_root"])

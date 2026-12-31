@@ -1,5 +1,6 @@
 """A note for the AI: it works on a copy of the current version, and only the note's clip is taken from its result."""
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,14 @@ from backend.library import read_events
 from backend.scope_lock import make_work_file, put_clip, samples_needed, take_clip
 
 REASON_LENGTH = 400
+# How often a run that ended at a refused action is taken up again, for a program that says how.
+REFUSAL_TRIES = 3
+WANTED = ("model.blend", "REPORT.md")
+
+
+def missing_from(job: Path) -> list[str]:
+    """The files a job's AI has to leave and has not left."""
+    return [name for name in WANTED if not (job / "out" / name).is_file()]
 
 
 def read_text(path: Path, length: int) -> str:
@@ -135,7 +144,8 @@ class AiEdit(ClipEdit):
         has_entry = self.clip in described
         if has_entry:
             write_json(job / GIVEN, described[self.clip])
-        write_brief(job, self.note, clip, self.info["fps"], programs, has_checker, self.events is not None, has_entry, self.hide_name)
+        rules = self._provider().brief_rules
+        write_brief(job, self.note, clip, self.info["fps"], programs, has_checker, self.events is not None, has_entry, self.hide_name, rules)
 
     def _run_ai(self, job_id: str, job: Path) -> None:
         """Have the chosen AI do the brief, in the model's own conversation when it has one."""
@@ -152,11 +162,18 @@ class AiEdit(ClipEdit):
             log=log,
             session=session,
             tools=[blender_python(self.blender), self.blender],
+            trust_folder=bool(settings.get(f"ai.{provider.id}.trust_folder", False)),
         )
         outcome = Outcome()
         LOGS.mkdir(parents=True, exist_ok=True)
         try:
-            code = parts.jobs.run_program(provider.command(task), log, provider.environment(task), task.workspace, task.brief)
+            for _ in range(1 + REFUSAL_TRIES):
+                code = parts.jobs.run_program(provider.command(task), log, provider.environment(task), task.workspace, task.brief)
+                outcome = provider.read(task)
+                reminder = provider.after_refusal(outcome) if missing_from(job) else None
+                if reminder is None:
+                    break
+                task = replace(task, session=outcome.session, reminder=reminder)
         finally:
             if log.is_file():
                 outcome = provider.read(task)
@@ -167,14 +184,15 @@ class AiEdit(ClipEdit):
     def _check_result(self, job: Path, log: Path, code: int, outcome: Outcome) -> None:
         """Fail the job, saying why, when the AI did not finish it."""
         said = outcome.said or "nothing"
-        missing = [name for name in ("model.blend", "REPORT.md") if not (job / "out" / name).is_file()]
+        missing = missing_from(job)
         if missing and outcome.refused:
             raise ForgeError(
                 f"{self._provider().name} was not allowed to do what the job needs: {'; '.join(outcome.refused[:3])}. "
                 f"Allow it in that program's own settings, or choose another AI. It said: {said}"
             )
         if code != 0 or outcome.has_failed:
-            raise ForgeError(f"The AI stopped with code {code}. It said: {said} Its output is in {log}")
+            reason = self._provider().stopped_because(code, workspace_of(self.parts, self.model_id).folder)
+            raise ForgeError(reason or f"The AI stopped with code {code}. It said: {said} Its output is in {log}")
         if missing:
             raise ForgeError(f"The AI left no {' and no '.join(missing)}. It said: {said}")
 

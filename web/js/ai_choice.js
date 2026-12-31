@@ -1,6 +1,7 @@
 // The dropdown that chooses the AI, with what is known about the chosen program. It is in Settings and in the Setup panel.
 
 import {PROVIDER, chosenProvider, providerOptions} from "./ai_providers.js";
+import {buildAiSteps} from "./ai_steps.js";
 import {putSettings} from "./api.js";
 import {buildDropdown, buildSetting} from "./controls.js";
 import {el, tip} from "./dom.js";
@@ -36,24 +37,35 @@ function describeProvider(settings, isShort) {
 }
 
 /**
- * Build the row. `settings` is brought up to date when another one is chosen, and then `then` is called. `isShort` is as
- * in describeProvider. Returns {row, refresh}; `refresh` says again what is known, after `settings` has changed.
+ * Build the row, with what the chosen program needs and what is known about it. `settings` is brought up to date when
+ * another one is chosen or a step is done, and then `then` is called. `isShort` is as in describeProvider. Returns
+ * {row, refresh}; `refresh` shows everything again after `settings` has changed.
  */
 export function buildAiChoice(settings, then, isShort = false) {
+	const control = buildDropdown(providerOptions(settings));
 	const about = el("div", {className: "hint ai-about"});
+	const steps = buildAiSteps(settings, async () => {
+		refresh();
+		await then();
+	});
 
-	/** Say what is known now. */
+	/** Show what is known now. A program that is found by now no longer says that it is not installed. */
 	function refresh() {
+		const labels = new Map(providerOptions(settings).map(({value, label}) => [value, label]));
+		control.root.querySelectorAll("option").forEach((option) => {
+			option.textContent = labels.get(option.value) ?? option.textContent;
+		});
+		steps.refresh();
 		about.replaceChildren(...describeProvider(settings, isShort));
 	}
 
 	refresh();
-	const control = buildDropdown(providerOptions(settings));
+	const note = el("div", {className: "ai-note"}, steps.root, about);
 	const row = buildSetting("set_ai_provider", control, settings[PROVIDER], async (value) => {
 		Object.assign(settings, await putSettings({[PROVIDER]: value}));
 		refresh();
 		await then();
 		return settings[PROVIDER];
-	}, about);
+	}, note);
 	return {row, refresh};
 }

@@ -14,7 +14,6 @@ class CustomCommand(Provider):
 
     id = "custom"
     name = "Custom command"
-    install = "Give the command line of any agent program that can run commands and write files in a folder."
     level = OPEN
     containment = "The app cannot keep your own command inside the AI work folder: it can write anywhere you can, unless it limits itself."
     company = "wherever your command sends them,"

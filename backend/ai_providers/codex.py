@@ -27,12 +27,13 @@ class Codex(Provider):
 
     id = "codex"
     name = "Codex (GPT)"
-    install = "Install the Codex app from the Microsoft Store, open it and sign in."
-    not_signed_in = "The Codex app is installed but not signed in. Open Codex, sign in, then try again."
+    not_signed_in = "The Codex app is installed but not signed in. Press Sign in in the settings, on the AI tab."
     level = INSIDE
     containment = "Codex runs in its own sandbox, which cannot write outside the AI work folder."
     company = "OpenAI"
     adds = "Codex adds your own Codex instruction files and settings, as it does everywhere."
+    sign_in_words = ("login",)
+    sign_in_help = "Sign in with your OpenAI account in the browser that opens."
 
     def find(self) -> str | None:
         """The program inside the installed app, which moves to a new folder on every update."""

@@ -106,12 +106,19 @@ export const renameVersion = (modelId, version, label) => request("PATCH", versi
 
 /**
  * Read the server's settings, with `found`, whether each path is there, and `choices`, the lists for the AI's model and
- * effort.
+ * effort. `again` names an AI program that is looked at afresh first.
  */
-export const getSettings = () => request("GET", "/settings");
+export const getSettings = (again = "") => (
+	request("GET", again ? `/settings?again=${encodeURIComponent(again)}` : "/settings")
+);
 
 /** Change some of the server's settings. Returns all of them. */
 export const putSettings = (fields) => request("PUT", "/settings", fields);
+
+/** Do a step an AI program needs, which opens a window. Returns {text}: what opened and what to do there. */
+export const doAiStep = (provider, step) => (
+	request("POST", `/ai/${encodeURIComponent(provider)}/steps/${encodeURIComponent(step)}`)
+);
 
 /** Read the checker's faults of a version. Returns {ran, checked, clips, accepted}. */
 export const getFaults = (modelId, version) => request("GET", `${versionPath(modelId, version)}/faults`);

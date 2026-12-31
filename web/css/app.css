@@ -2279,9 +2279,58 @@ input[aria-disabled="true"], .switch[aria-disabled="true"] {
 }
 
 /* The AI's choice: what is known about the chosen program */
-.setting > .ai-about {
+.setting > .ai-note {
 	grid-column: 2;
-	margin-top: 4px;
+	min-width: 0;
+	margin-top: 6px;
+}
+
+/* What the chosen AI needs */
+.ai-steps {
+	margin-bottom: 8px;
+}
+
+.ai-steps ol {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.ai-steps li {
+	padding: 6px 10px;
+}
+
+.ai-steps li + li {
+	border-top: 1px solid var(--line);
+}
+
+.ai-steps p {
+	margin: 2px 0 0;
+	color: var(--dim);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.ai-steps .ai-step-answer {
+	color: var(--text);
+}
+
+.ai-steps .form-error {
+	color: var(--fault);
+}
+
+.ai-step-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 26px;
+}
+
+.ai-step-head > :is(button, .switch) {
+	flex: none;
+	margin-left: auto;
 }
 
 .ai-about p {

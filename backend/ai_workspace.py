@@ -9,6 +9,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
+from backend.ai_providers.base import PYTHON_NAME
 from backend.common import ROOT, ForgeError
 from backend.privacy import ai_folder_problem, check_file, check_text
 
@@ -150,8 +151,9 @@ def write_brief(
     has_events: bool,
     has_entry: bool,
     hide_name: bool,
+    rules: str,
 ) -> Path:
-    """Fill in the template for one note and return the brief's path."""
+    """Fill in the template for one note and return the brief's path. `rules` is what the AI's program allows, or nothing."""
     where = frame_text(note, fps)
     name = f"jobs\\{job.name}"
     scope = note["scope"]
@@ -162,6 +164,7 @@ def write_brief(
         may_change = f"The clip `{note['clip']}`, and in it only what belongs to: {scope['kind']}."
     ref_lines = "- `ref\\events.json`: every clip's events, markers and hit frames.\n" if has_events else ""
     limits_line = checker_line = entry_line = ""
+    run_python = shell_call(programs["python"], PYTHON_NAME, rules)
     if has_entry:
         ref_lines += f"- `{name}\\before_events_clip.json`: this clip's own entry in the events file.\n"
         entry_line = (
@@ -174,7 +177,7 @@ def write_brief(
         ref_lines += "- `ref\\limits.json`: this character's limits, which the checker measures.\n"
         events = " --events ref\\events.json" if has_events else ""
         checker_line = (
-            f"- The checker, on your export: `& \"{programs['python']}\" checker\\check_anims.py {name}\\out\\model.glb"
+            f"- The checker, on your export: `{run_python} checker\\check_anims.py {name}\\out\\model.glb"
             f" --config ref\\limits.json{events} --clips {note['clip']} --jobs 1`\n"
             f"  Run it on `{name}\\before.glb` too: only what is new counts. An export without the other clips also gets"
             " faults for joins and for the jaw that say nothing about your work.\n"
@@ -193,10 +196,22 @@ def write_brief(
         ref_lines=ref_lines,
         checker_line=checker_line,
         entry_line=entry_line,
+        rules_line=rules_line(rules),
+        run_python=run_python,
         python=programs["python"],
         blender=programs["blender"],
     )
     return save_brief(job, text, hide_name)
+
+
+def rules_line(rules: str) -> str:
+    """What the AI's program allows, as a paragraph of the brief's commands; nothing when it has no such rules."""
+    return f"\n{rules}\n" if rules else ""
+
+
+def shell_call(program: str, name: str, rules: str) -> str:
+    """How a brief writes a call of one of the job's programs: by its plain name for an AI kept by rules, else by its path."""
+    return name if rules else f'& "{program}"'
 
 
 def reply_text(note: dict[str, Any], job: Path) -> str:
@@ -228,8 +243,9 @@ def write_model_brief(
     programs: dict[str, str],
     has_limits: bool,
     hide_name: bool,
+    rules: str,
 ) -> Path:
-    """Fill in the template for a note on the model itself and return the brief's path."""
+    """Fill in the template for a note on the model itself and return the brief's path. `rules` is as for `write_brief`."""
     may_change = "The model: its meshes, and what the note names besides."
     if note["scope"].get("bones"):
         may_change = f"The model, and of it only what belongs to these parts: {', '.join(note['scope']['bones'])}."
@@ -243,6 +259,7 @@ def write_model_brief(
         may_change=may_change,
         clips_line=clips_line,
         ref_lines="- `ref\\limits.json`: this character's joint limits.\n" if has_limits else "",
+        rules_line=rules_line(rules),
         python=programs["python"],
         blender=programs["blender"],
     )

@@ -33,11 +33,11 @@ $ref_lines
 ## Commands
 
 Run these from this folder, in PowerShell. Run one Blender at a time.
-
+$rules_line
 - Python: `$python`
 - Blender: `$blender`
 - One engine command, for example the list of actions:
-  `& "$python" engine\cli.py --blend $job\work.blend actions`
+  `$run_python engine\cli.py --blend $job\work.blend actions`
   The JSON arguments go last; `-` reads them from standard input, which avoids quoting trouble.
 - Several edits in one session, from a script of your own in `$job\`, run with the same Python from this folder:
 

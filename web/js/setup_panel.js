@@ -59,7 +59,7 @@ export async function showSetup(known = null) {
 		return;
 	}
 	/** The server's settings, so a path that was given but is wrong stays to be seen. */
-	let [, settings] = answers;
+	const [, settings] = answers;
 	const status = el("p", {className: "setup-status", role: "status"});
 	const needs = el("div", {className: "checks"});
 	const extras = el("div", {className: "checks"});
@@ -73,16 +73,17 @@ export async function showSetup(known = null) {
 
 	/** Look at everything again and show what has changed. */
 	async function refresh() {
-		[, settings] = await Promise.all([loadSetup(), getSettings()]);
+		const [, values] = await Promise.all([loadSetup(), getSettings()]);
+		Object.assign(settings, values);
+		aiChoice?.refresh();
 		draw();
 	}
 
+	/** The choice of the AI. It is built once, because it may be waiting for a step while the panel is drawn again. */
+	const aiChoice = settings.providers ? buildAiChoice(settings, refresh, true) : null;
+
 	/** Build the control that puts a check right, or null when only words help. */
-	function buildFix({id, title, fix}, error) {
-		if (id === "ai") {
-			// With none on this PC there is nothing to pick, and the words say what would do.
-			return settings.providers.some(({found}) => found) ? buildAiChoice(settings, refresh, true).row : null;
-		}
+	function buildFix({title, fix}, error) {
 		const choice = fix.kind === "setting" ? pathChoice(fix.setting) : null;
 		if (choice) {
 			const given = settings[fix.setting];
@@ -103,19 +104,40 @@ export async function showSetup(known = null) {
 		return null;
 	}
 
+	/** Build the head of a check: its state and its name. */
+	function buildHead(check) {
+		const mark = el("span", {className: `check-mark ${check.state}`, textContent: STATE_WORDS[check.state]});
+		return el("div", {className: "check-head"}, mark, el("b", {textContent: check.title}));
+	}
+
+	/** Build the line of the AI, with its choice even when it is fine: a program that is ready can still have a step open. */
+	function buildAiCheck(check) {
+		return el(
+			"div",
+			{className: "check ai-check", dataset: tip(`check_${check.state}`)},
+			buildHead(check),
+			el("p", {className: "dim", textContent: check.detail}),
+			check.fix && el("p", {textContent: check.fix.text}),
+			// With none on this PC there is nothing to pick, and the words say what would do.
+			settings.providers.some(({found}) => found) ? aiChoice.row : null,
+		);
+	}
+
 	/** Build the line of one check. One that is fine stays short. */
 	function buildCheck(check) {
+		if (check.id === "ai" && aiChoice) {
+			return buildAiCheck(check);
+		}
 		const error = el("p", {className: "form-error", role: "alert"});
 		const isFine = check.state === "ok";
-		const mark = el("span", {className: `check-mark ${check.state}`, textContent: STATE_WORDS[check.state]});
-		const head = el("div", {className: "check-head"}, mark, el("b", {textContent: check.title}));
 		const words = el("p", {className: "dim", textContent: check.detail});
 		const more = [];
 		if (!isFine && check.fix) {
 			const isSaid = !check.fix.text || check.fix.text === check.detail;
 			more.push(isSaid ? null : el("p", {textContent: check.fix.text}), buildFix(check, error), error);
 		}
-		return el("div", {className: `check ${check.state}`, dataset: tip(`check_${check.state}`)}, head, words, ...more);
+		const look = {className: `check ${check.state}`, dataset: tip(`check_${check.state}`)};
+		return el("div", look, buildHead(check), words, ...more);
 	}
 
 	/** Say how things stand in one line. */
@@ -151,8 +173,9 @@ export async function showSetup(known = null) {
 		);
 	}
 
-	/** Draw the panel again. What is missing comes first. */
+	/** Draw the panel again. What is missing comes first. A control that stays, as the AI's do, keeps the focus. */
 	function draw() {
+		const focused = document.activeElement;
 		const {checks} = state.setup;
 		// Opening a model has its own block.
 		const listed = checks.filter(({fix}) => fix?.kind !== "action" || fix.action === "shortcut");
@@ -165,6 +188,9 @@ export async function showSetup(known = null) {
 		extras.replaceChildren(...optional.map(buildCheck));
 		extrasHead.hidden = optional.length === 0;
 		drawFirst(state.setup);
+		if (panel.contains(focused) && focused !== document.activeElement) {
+			focused.focus({preventScroll: true});
+		}
 	}
 
 	/** Look again when the user comes back, perhaps from installing something. */

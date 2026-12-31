@@ -9,6 +9,7 @@ from typing import Any
 from backend.ai_providers import PROVIDERS
 from backend.ai_providers.base import CONTAINMENT_TITLES
 from backend.ai_providers.custom import program_of
+from backend.ai_setup import steps_of, trust_setting
 
 KEPT_SECONDS = 3600
 
@@ -53,6 +54,12 @@ class AiChoices:
         with self._lock:
             self._states = {}
 
+    def look_again_at(self, provider_id: str) -> None:
+        """Ask one program again now, because the user may just have installed it or signed in."""
+        with self._lock:
+            if provider_id in self._states:
+                self._states[provider_id] = look_at(provider_id, self._given.get(provider_id, ""))
+
     def states(self, given: dict[str, str]) -> dict[str, State]:
         """Every provider's state. `given` holds the programs and the command that the user set."""
         with self._lock:
@@ -82,18 +89,22 @@ def efforts_of(state: State, model: str) -> list[dict[str, Any]]:
     return [effort for effort in state.efforts if not taken or effort["value"] in taken]
 
 
-def problem_of(provider_id: str, state: State) -> str | None:
-    """Why a provider cannot be used, or None."""
+def problem_of(provider_id: str, state: State, values: dict[str, Any]) -> str | None:
+    """Why a provider cannot be used, or None. `values` are the settings, for the switch that lets one trust its folder."""
     provider = PROVIDERS[provider_id]
     if state.program is None:
         if provider.has_command:
             return "The custom command is empty, or its program was not found. Write it in the settings, on the AI tab."
-        return f"{provider.name} was not found on this PC. {provider.install}"
-    return provider.not_signed_in if state.is_signed_in is False else None
+        return f"{provider.name} was not found on this PC. If it is installed, choose its program in the settings, on the AI tab."
+    if state.is_signed_in is False:
+        return provider.not_signed_in
+    if provider.trust_variable and not values[trust_setting(provider.id)]:
+        return f"{provider.name} works only in a folder it trusts. Turn on \"Trust the AI work folder\" in the settings, on the AI tab."
+    return None
 
 
-def describe(provider_id: str, state: State) -> dict[str, Any]:
-    """A provider as the page shows it."""
+def describe(provider_id: str, state: State, values: dict[str, Any]) -> dict[str, Any]:
+    """A provider as the page shows it. `values` are the settings, for the steps that are switches."""
     provider = PROVIDERS[provider_id]
     return {
         "id": provider.id,
@@ -101,14 +112,14 @@ def describe(provider_id: str, state: State) -> dict[str, Any]:
         "found": state.program is not None,
         "program": state.program or "",
         "signed_in": state.is_signed_in,
-        "problem": problem_of(provider_id, state),
-        "install": provider.install,
+        "problem": problem_of(provider_id, state, values),
         "containment": {"level": provider.level, "title": CONTAINMENT_TITLES[provider.level], "text": provider.containment},
         "company": provider.company.rstrip(","),
         "sends": provider.sends,
         "adds": f"{provider.adds} {provider.adds_more}".strip(),
         "notice": provider.notice,
         "not_proven": provider.not_proven,
+        "steps": steps_of(provider, state.program, state.is_signed_in, values),
         "rows": {
             "program": provider.has_program, "model": True, "effort": provider.has_effort, "command": provider.has_command,
         },

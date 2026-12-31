@@ -10,8 +10,10 @@ Where each option comes from:
 - code.claude.com/docs/en/tools-reference: the names of the tools, and "On Windows, sandboxing is not supported".
 - code.claude.com/docs/en/model-config: the model names and the efforts.
 
-Tried only as far as it goes without an account: it took every option and stopped at the sign-in. No real job has
-been run with it yet.
+Real jobs have been run with these options, on Claude Code 2.1.329 with Sonnet. They showed two things about its
+PowerShell tool. A rule with a wildcard is taken for a command that starts with a plain name, and never for
+`& "a path" ...`, so the rules and the brief call the job's programs by name. And a command its rules refuse does not
+end the run, as long as the brief has said what the rules allow.
 
 The options that skip or bypass Claude Code's permission checks are never used. The user's own hooks stay on.
 """
@@ -21,7 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from backend.ai_providers.base import (
-    PROMPT, SAID_LENGTH, TOLD, Outcome, Provider, Task, last_words, on_path, read_events, says_yes, simple_choices,
+    BLENDER_NAME, PROMPT, PYTHON_NAME, SAID_LENGTH, TOLD, TOLD_RULES, Outcome, Provider, Task, last_words, on_path, read_events,
+    says_yes, simple_choices,
 )
 
 TOOLS = "Read,Glob,Grep,Edit,Write,PowerShell"
@@ -37,18 +40,19 @@ class ClaudeCode(Provider):
 
     id = "claude"
     name = "Claude Code"
-    install = "Install Claude Code from claude.com/claude-code, run claude once in a console and sign in."
-    not_signed_in = "Claude Code is installed but not signed in. Run claude auth login in a console, then try again."
-    not_proven = "No real job has been run with it yet."
+    not_signed_in = "Claude Code is installed but not signed in. Press Sign in in the settings, on the AI tab."
     level = TOLD
     containment = (
         "Claude Code gets rules: its file tools refuse paths outside the AI work folder, and it may run only Blender and "
         "Blender's Python. Nothing on the PC enforces what a script it runs there writes: Claude Code has no sandbox on Windows."
     )
+    brief_rules = TOLD_RULES
     company = "Anthropic, or the service your Claude Code is set up with,"
     adds = "Claude Code adds your own instruction files (CLAUDE.md), memory, settings, plugins and hooks, as it does everywhere."
     adds_more = "These can hold your name, whatever the user-name switch says."
     sign_in_variables = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+    sign_in_words = ("auth", "login")
+    sign_in_help = "Sign in with your Claude account in the browser that opens."
 
     def find(self) -> str | None:
         """The program on the PATH, or where its installer puts it."""
@@ -58,6 +62,10 @@ class ClaudeCode(Provider):
         """Whether Claude Code says it is signed in."""
         return says_yes(program, "auth", "status", environment=outside_claude(dict(os.environ)))
 
+    def own_environment(self) -> dict[str, str]:
+        """The user's, without what a Claude Code session gives the programs it starts."""
+        return outside_claude(dict(os.environ))
+
     def choices(self, program: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Its names for the latest models. It has no command that lists them."""
         return simple_choices(MODELS), simple_choices(EFFORTS)
@@ -65,7 +73,7 @@ class ClaudeCode(Provider):
     def command(self, task: Task) -> list[str]:
         """Give the brief to the model's own session, or to a new one."""
         rules = task.rules.with_suffix(".json")
-        rules.write_text(json.dumps(allowed(task)), encoding="utf-8")
+        rules.write_text(json.dumps(allowed()), encoding="utf-8")
         command = [
             task.program, "-p", PROMPT, "--output-format", "stream-json", "--verbose",
             "--permission-mode", "dontAsk", "--permission-prompts", "none", "--tools", TOOLS,
@@ -96,9 +104,9 @@ class ClaudeCode(Provider):
         return Outcome(start.get("session_id"), said, False, refused)
 
 
-def allowed(task: Task) -> dict[str, Any]:
+def allowed() -> dict[str, Any]:
     """What it may do without asking; everything else that would ask is refused."""
-    runs = [f'PowerShell(& "{tool}" *)' for tool in task.tools]
+    runs = [f"PowerShell({name} *)" for name in (PYTHON_NAME, BLENDER_NAME)]
     return {"permissions": {
         "allow": ["Read(./**)", "Edit(./**)", *runs],
         "blockReadsOutsideWorkingDirectories": True,

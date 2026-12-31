@@ -9,7 +9,7 @@ A desktop app for looking at, checking and editing game characters and their ani
 | **Windows** | 10 or 11 |
 | **Python** | 3.11 or newer, from [python.org](https://www.python.org/downloads/) |
 | **Blender** | 5.3, from [blender.org](https://www.blender.org/download/). Only this version is tested: the check marks an older one as missing, and a newer one may work. Without Blender you can look, compare and write notes, but not edit or audit. |
-| **An AI program** (optional) | For AI edits: Codex, Claude Code or the Gemini CLI, signed in with your own account, or any agent program you give a command for. Everything else works without one. |
+| **An AI program** (optional) | For AI edits: Codex, Claude Code, the Antigravity CLI or the Gemini CLI, signed in with your own account, or any agent program you give a command for. Everything else works without one. |
 
 The first setup needs the internet, to fetch a few Python packages.
 
@@ -59,14 +59,19 @@ python run.py --port N           use this port; without it, the one it used last
 
 ## Which AI
 
-No AI is chosen at first. Pick one in Settings, on the AI tab, or with `python run.py --set ai_provider=codex` (or `claude`, `gemini`, `custom`). It has to be an agent program: one that can run commands and write files in a folder, not only chat.
+No AI is chosen at first. Pick one in Settings, on the AI tab, or with `python run.py --set ai_provider=codex` (or `claude`, `antigravity`, `gemini`, `custom`). It has to be an agent program: one that can run commands and write files in a folder, not only chat.
 
-| AI | Kept inside its work folder? | Tried on Windows? |
-|---|---|---|
-| Codex (GPT) | Yes: it runs in its own sandbox | Yes |
-| Claude Code | Told to: it gets rules, but nothing on the PC enforces what a script it runs writes | Not with a real job yet |
-| Gemini | Told to, in the same way | No, built from its documentation |
-| Custom command | No, unless your command limits itself | Yes, with a stand-in program |
+| AI | Signs in with | Kept inside its work folder? | Tried on Windows? |
+|---|---|---|---|
+| Codex (GPT) | your OpenAI account | Yes: it runs in its own sandbox | Yes |
+| Claude Code | your Claude account | Told to: it gets rules, but nothing on the PC enforces what a script it runs writes | Yes |
+| Antigravity | your Google account | Told to, in the same way | Yes |
+| Gemini CLI | a Gemini API key | Told to, in the same way | Yes |
+| Custom command | whatever your command uses | No, unless your command limits itself | Yes, with a stand-in program |
+
+Google has two. The Antigravity CLI signs in with a Google account and uses that account's plan. The Gemini CLI takes a Gemini API key: since June 2026 it takes no personal Google account.
+
+A program that is on your PC is set up inside the app. Settings, on the AI tab, has a Sign in button for the one you choose, and for the Gemini CLI the switch that lets it trust the AI work folder.
 
 Whatever the AI does, the app takes only what the note is about from its result, puts back the rest, and keeps nothing until you accept it.
 

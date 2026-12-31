@@ -35,7 +35,8 @@ class ModelEdit(AiEdit):
 
     def _write_brief(self, job: Path, programs: dict[str, str], has_checker: bool) -> None:
         """Write the brief for work on the model."""
-        write_model_brief(job, self.note, [clip["name"] for clip in self.info["clips"]], self.info["fps"], programs, has_checker, self.hide_name)
+        clips = [clip["name"] for clip in self.info["clips"]]
+        write_model_brief(job, self.note, clips, self.info["fps"], programs, has_checker, self.hide_name, self._provider().brief_rules)
 
     def _collect(self, job: Path, own: Path) -> dict[str, Any]:
         """Export the AI's model and put the current version's clips onto it, in the Blender file and in the GLB."""

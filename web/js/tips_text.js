@@ -454,6 +454,13 @@ export const TIPS = {
 		text: "What the app runs for each note. It fills in {brief} with the file that says what to do, {folder} with the folder to "
 			+ "work in, and {model} with the model below. The job is done when the program ends.",
 	},
+	ai_step: {name: "What it needs", text: "One thing this AI needs before it can work on your notes, and whether it is done."},
+	ai_step_run: {
+		name: "Sign in",
+		text: "Opens a window where you sign in to this program. The app notices by itself when you have.",
+	},
+	ai_step_switch: {name: "Trust the folder", text: "Lets this AI work in its work folder. It refuses a folder it does not trust."},
+	ai_steps_show: {name: "Show steps", text: "Shows what this AI needed, for example to sign in with another account."},
 	ai_kept: {name: "Where it can write", text: "How well this program is kept inside the work folder."},
 	ai_adds: {name: "What it adds", text: "What this program puts into its work by itself, which the app does not control."},
 	ai_unproven: {name: "Not tried out yet", text: "It is built from the program’s own documentation. It may need a try or two."},

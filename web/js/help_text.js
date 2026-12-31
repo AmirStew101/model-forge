@@ -25,7 +25,8 @@ there is a model and nothing needed is missing. You can always open it here or a
 
 1. Install Blender, then press **Check again** in the Setup panel. The app looks for it in the usual places. If it does not find
    it, press **Browse…** and choose the file named blender.exe.
-2. If you want an AI, install its program, open it once and sign in. Then choose it in the Setup panel.
+2. If you want an AI that is on this PC, choose it in the Setup panel. Under it is what it still needs, such as signing in, with
+   a button for each. The app notices by itself when that is done.
 3. Press **Open the sample model**. A small character opens and plays. Try things on it; it is only there for that.
 4. Press **Add your model…** to bring in a character of your own. All it takes is one file: a GLB, or an FBX, OBJ or Blender
    file. The other fields can stay empty and be filled in later, in Settings on the **Model** tab.
@@ -143,7 +144,7 @@ Only one change can be made at a time. While the AI works or a result waits, sen
 A note is **open**, **in work** or **done**. Accepting a result marks its note done.
 
 **Which AI?** The AI is a program of your own choosing, one that can run commands and write files by itself. You choose it in
-Settings, on the **AI** tab. A command of your own works too, for example for a model that runs on your PC.
+Settings, on the **AI** tab, where you can also sign in to it. A command of your own works too, for example for a model that runs on your PC.
 
 Whichever you use, the app makes sure of this: only the note’s clip changes, and only its parts when it names some. Everything
 else is put back. The result is checked, and it waits until you accept it.

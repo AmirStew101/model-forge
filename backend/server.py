@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
+from backend.ai_setup import do_step
 from backend.alive import Windows
 from backend.audit import Audits
 from backend.browse import browse
@@ -329,11 +330,19 @@ def dismiss_setup() -> dict[str, bool]:
     return {"ok": True}
 
 
+@app.post("/api/ai/{provider}/steps/{step}")
+def do_ai_step(provider: str, step: str) -> dict[str, Any]:
+    """Do a setup step of an installed AI program that is a button: open its own sign-in."""
+    return {"ok": True, "text": do_step(provider, step, settings.ai_program(provider), settings.all())}
+
+
 # Settings ---------------------------------------------------------------------------------------
 
 @app.get("/api/settings")
-def get_settings() -> dict[str, Any]:
-    """Every setting, which paths exist, and what can be chosen for the AI."""
+def get_settings(again: str = "") -> dict[str, Any]:
+    """Every setting, which paths exist, and what can be chosen for the AI. `again` names an AI program to look at afresh."""
+    if again:
+        settings.look_again_at(again)
     return settings.described()
 
 

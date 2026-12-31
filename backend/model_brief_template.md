@@ -33,7 +33,7 @@ $ref_lines
 ## Commands
 
 Run these from this folder, in PowerShell. Run one Blender at a time.
-
+$rules_line
 - Python: `$python`
 - Blender: `$blender`
 - Work on the model from a script of your own in `$job\`, which the engine runs inside Blender with `bpy`:

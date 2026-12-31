@@ -13,7 +13,7 @@ Model Forge shows, checks and edits game characters: a GLB with its animations. 
 | Windows 10 or 11 | everything | |
 | Python 3.11 or newer | everything | the user, from python.org |
 | Blender 5.3 | edits, audits, the self-test | the user, from blender.org |
-| An AI program, signed in: Codex, Claude Code or the Gemini CLI | AI edits only; optional | the user |
+| An AI program, signed in: Codex, Claude Code, the Antigravity CLI or the Gemini CLI | AI edits only; optional | the user |
 | Internet | the first setup only | |
 
 Node.js, git and administrator rights are not needed.
@@ -183,10 +183,12 @@ An empty value goes back to the default. These also work while the app is runnin
 |---|---|
 | `blender` | Blender's program file. Found by itself when not set. |
 | `game_dir` | The game project that "Send to game" copies models into. |
-| `ai_provider` | The AI that works on notes: `codex`, `claude`, `gemini`, `custom`, or empty for none. |
+| `ai_provider` | The AI that works on notes: `codex`, `claude`, `antigravity`, `gemini`, `custom`, or empty for none. |
 | `ai.codex.program`, `ai.codex.model`, `ai.codex.effort` | Codex's program, model and effort. Found by itself, and its own choices, when not set. |
 | `ai.claude.program`, `ai.claude.model`, `ai.claude.effort` | The same for Claude Code. |
-| `ai.gemini.program`, `ai.gemini.model` | The same for Gemini, which has no effort. |
+| `ai.antigravity.program`, `ai.antigravity.model` | The same for Antigravity. A model's name carries its effort. |
+| `ai.gemini.program`, `ai.gemini.model` | The same for the Gemini CLI, which has no effort. |
+| `ai.gemini.trust_folder` | `on` or `off`: let the Gemini CLI trust the AI work folder, which it needs to work there. Off by default; the user decides. |
 | `ai.custom.command`, `ai.custom.model` | The user's own command line, and what stands for `{model}` in it. |
 | `ai_workspace_root` | The folder the AI works in. |
 | `hide_user_name` | `on` or `off`: keep the user's Windows name from the AI. On by default. |
@@ -204,10 +206,15 @@ python run.py --set ai_provider=codex
 |---|---|---|---|
 | `codex` | the Codex app, with GPT | the user installs it from the Microsoft Store and signs in | Yes: it runs in its own sandbox. |
 | `claude` | Claude Code | the user installs it, then runs `claude auth login` | Told to: it gets rules, but nothing on the PC enforces what a script it runs writes. |
-| `gemini` | Google's Gemini CLI | the user installs it, runs `gemini` once and signs in | Told to, in the same way. |
+| `antigravity` | Google's Antigravity CLI, for a Google account | the user installs it from antigravity.google and signs in | Told to, in the same way. |
+| `gemini` | Google's Gemini CLI, for a Gemini API key | the user installs it and gives it the key | Told to, in the same way. |
 | `custom` | any other | see below | No, unless the command limits itself. |
 
-Tell the user the last column for the one they choose. No real job has been done with Claude Code yet, and Gemini was built from its documentation: if one of them fails, show the user the message and do not switch off that program's own safety checks to get past it.
+Tell the user the last column for the one they choose. Google has two: the Gemini CLI takes no personal Google account since June 2026, so someone with only a Google account wants Antigravity.
+
+A program that is installed is finished inside the app, by the user: Settings, on the AI tab, has a Sign in button for the chosen program, which opens that program's own sign-in. The Gemini CLI also works only in a folder it trusts. The switch "Trust the AI work folder" on the same tab lets it, in Model Forge's jobs only; Gemini then loads any settings files it finds in that folder. Ask the user before you turn it on for them with `python run.py --set ai.gemini.trust_folder=on`.
+
+If a job fails with any of them, show the user the message and do not switch off that program's own safety checks to get past it.
 
 **A custom command** is the command line of any agent program. `{brief}` stands for the file that says what to do, `{folder}` for the job's folder and `{model}` for `ai.custom.model`. It runs in the AI work folder, with the brief also on its standard input, and is done when it ends. It must leave `out\model.blend` and `out\REPORT.md` in the job's folder, as the brief says. In PowerShell:
 
