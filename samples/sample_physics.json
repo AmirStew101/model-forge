@@ -1,0 +1,7 @@
+{
+ "_about": "The sample character. The hammer is as dense as the body; feet and hands are found from the checker config.",
+ "prop_density": 1.0,
+ "thresholds": {
+  "off_balance_m": 0.1
+ }
+}

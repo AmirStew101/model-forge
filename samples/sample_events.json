@@ -1,0 +1,197 @@
+{
+ "fps": 24,
+ "bone_sets": {
+  "legs": [
+   "root",
+   "pelvis",
+   "thigh.L",
+   "shin.L",
+   "foot.L",
+   "toe.L",
+   "thigh.R",
+   "shin.R",
+   "foot.R",
+   "toe.R"
+  ],
+  "upper_body": [
+   "spine",
+   "chest",
+   "neck",
+   "head",
+   "upper_arm.L",
+   "upper_arm.R",
+   "forearm.L",
+   "forearm.R",
+   "hand.L",
+   "hand.R"
+  ]
+ },
+ "attachments": {
+  "hammer": {
+   "hand.R": [
+    [
+     0.0,
+     -1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.07
+    ],
+    [
+     -1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ },
+ "clips": {
+  "idle": {
+   "kind": "full_body",
+   "loop": true,
+   "last_frame": 48,
+   "duration_seconds": 2.0,
+   "events": [],
+   "markers": [
+    {
+     "frame": 0,
+     "label": "Breathe in"
+    },
+    {
+     "frame": 24,
+     "label": "Breathe out"
+    }
+   ],
+   "initial_prop_both": "hammer"
+  },
+  "walk": {
+   "kind": "full_body",
+   "loop": true,
+   "last_frame": 24,
+   "duration_seconds": 1.0,
+   "events": [
+    {
+     "frame": 0,
+     "event": "footfall",
+     "foot": "L"
+    },
+    {
+     "frame": 12,
+     "event": "footfall",
+     "foot": "R"
+    }
+   ],
+   "markers": [
+    {
+     "frame": 0,
+     "label": "Left foot down"
+    },
+    {
+     "frame": 12,
+     "label": "Right foot down"
+    }
+   ],
+   "initial_prop_both": "hammer"
+  },
+  "strike": {
+   "kind": "full_body",
+   "loop": false,
+   "last_frame": 36,
+   "duration_seconds": 1.5,
+   "events": [
+    {
+     "frame": 18,
+     "event": "hit_window_start"
+    },
+    {
+     "frame": 22,
+     "event": "hit_window_end"
+    }
+   ],
+   "markers": [
+    {
+     "frame": 0,
+     "label": "Ready"
+    },
+    {
+     "frame": 13,
+     "label": "Hammer lifted"
+    },
+    {
+     "frame": 16,
+     "label": "Blow starts"
+    },
+    {
+     "frame": 22,
+     "label": "Blow ends"
+    },
+    {
+     "frame": 36,
+     "label": "Ready"
+    }
+   ],
+   "from_clip": "idle",
+   "to_clip": "idle",
+   "contact_damage": {
+    "parts": [
+     "hand.R"
+    ]
+   },
+   "initial_prop_both": "hammer"
+  },
+  "upper_wave": {
+   "kind": "upper_body",
+   "loop": false,
+   "last_frame": 42,
+   "duration_seconds": 1.75,
+   "events": [
+    {
+     "frame": 4,
+     "event": "prop_vanish",
+     "prop": "hammer",
+     "hands": [
+      "R"
+     ]
+    },
+    {
+     "frame": 39,
+     "event": "prop_appear",
+     "prop": "hammer",
+     "hands": [
+      "R"
+     ]
+    }
+   ],
+   "markers": [
+    {
+     "frame": 0,
+     "label": "Ready"
+    },
+    {
+     "frame": 12,
+     "label": "Hand up"
+    },
+    {
+     "frame": 30,
+     "label": "Hand goes down"
+    },
+    {
+     "frame": 42,
+     "label": "Ready"
+    }
+   ],
+   "initial_prop_both": "hammer"
+  }
+ }
+}

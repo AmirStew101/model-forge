@@ -1,0 +1,11 @@
+# Text files have the same line endings on every PC; Windows scripts always have Windows line endings.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Files git must never change.
+*.glb binary
+*.blend binary
+*.exe binary
+*.ico binary
+*.png binary

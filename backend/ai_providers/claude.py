@@ -1,0 +1,120 @@
+"""Claude Code, in its non-interactive mode.
+
+Where each option comes from:
+- `claude --help` of Claude Code 2.1.329 and code.claude.com/docs/en/cli-reference: -p, --output-format, --verbose,
+  --model, --effort, --resume, --permission-mode, --permission-prompts, --tools, --settings, --strict-mcp-config,
+  --no-chrome, --disable-slash-commands, and `claude auth status`, which ends with 0 when signed in and 1 when not.
+- code.claude.com/docs/en/headless: standard input beside -p, the init and result events, and that a call which would ask
+  is refused with `--permission-prompts none`.
+- code.claude.com/docs/en/permissions: the rules, and the two settings that keep the file tools in the work folder.
+- code.claude.com/docs/en/tools-reference: the names of the tools, and "On Windows, sandboxing is not supported".
+- code.claude.com/docs/en/model-config: the model names and the efforts.
+
+Tried only as far as it goes without an account: it took every option and stopped at the sign-in. No real job has
+been run with it yet.
+
+The options that skip or bypass Claude Code's permission checks are never used. The user's own hooks stay on.
+"""
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from backend.ai_providers.base import (
+    PROMPT, SAID_LENGTH, TOLD, Outcome, Provider, Task, last_words, on_path, read_events, says_yes, simple_choices,
+)
+
+TOOLS = "Read,Glob,Grep,Edit,Write,PowerShell"
+MODELS = {
+    "default": "Your account's usual model", "opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku", "fable": "Fable",
+}
+EFFORTS = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high", "max": "Max"}
+INSIDE_CLAUDE = "CLAUDECODE"
+
+
+class ClaudeCode(Provider):
+    """The `claude` command line."""
+
+    id = "claude"
+    name = "Claude Code"
+    install = "Install Claude Code from claude.com/claude-code, run claude once in a console and sign in."
+    not_signed_in = "Claude Code is installed but not signed in. Run claude auth login in a console, then try again."
+    not_proven = "No real job has been run with it yet."
+    level = TOLD
+    containment = (
+        "Claude Code gets rules: its file tools refuse paths outside the AI work folder, and it may run only Blender and "
+        "Blender's Python. Nothing on the PC enforces what a script it runs there writes: Claude Code has no sandbox on Windows."
+    )
+    company = "Anthropic, or the service your Claude Code is set up with,"
+    adds = "Claude Code adds your own instruction files (CLAUDE.md), memory, settings, plugins and hooks, as it does everywhere."
+    adds_more = "These can hold your name, whatever the user-name switch says."
+    sign_in_variables = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+
+    def find(self) -> str | None:
+        """The program on the PATH, or where its installer puts it."""
+        return on_path("claude.exe", Path.home() / ".local" / "bin" / "claude.exe") or on_path("claude.cmd")
+
+    def is_signed_in(self, program: str) -> bool | None:
+        """Whether Claude Code says it is signed in."""
+        return says_yes(program, "auth", "status", environment=outside_claude(dict(os.environ)))
+
+    def choices(self, program: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Its names for the latest models. It has no command that lists them."""
+        return simple_choices(MODELS), simple_choices(EFFORTS)
+
+    def command(self, task: Task) -> list[str]:
+        """Give the brief to the model's own session, or to a new one."""
+        rules = task.rules.with_suffix(".json")
+        rules.write_text(json.dumps(allowed(task)), encoding="utf-8")
+        command = [
+            task.program, "-p", PROMPT, "--output-format", "stream-json", "--verbose",
+            "--permission-mode", "dontAsk", "--permission-prompts", "none", "--tools", TOOLS,
+            "--settings", str(rules), "--strict-mcp-config", "--no-chrome", "--disable-slash-commands",
+        ]
+        if task.model:
+            command += ["--model", task.model]
+        if task.effort:
+            command += ["--effort", task.effort]
+        return command + (["--resume", task.session] if task.session else [])
+
+    def environment(self, task: Task) -> dict[str, str]:
+        """As for every program, and with the PowerShell tool on, because the brief's commands are PowerShell."""
+        return {**outside_claude(super().environment(task)), "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}
+
+    def read(self, task: Task) -> Outcome:
+        """The session from its first event, and its answer and refusals from the last."""
+        events = read_events(task.log)
+        start = next((event for event in events if event.get("subtype") == "init"), {})
+        end = next((event for event in reversed(events) if event.get("type") == "result"), None)
+        if end is None:
+            return Outcome(start.get("session_id"), last_words(task.log))
+        refused = [describe_call(call) for call in end.get("permission_denials") or []]
+        said = str(end.get("result") or "")[:SAID_LENGTH].strip()
+        if end.get("is_error"):
+            # The conversation may be what failed, so the next job starts a new one.
+            return Outcome(None, said, True, refused)
+        return Outcome(start.get("session_id"), said, False, refused)
+
+
+def allowed(task: Task) -> dict[str, Any]:
+    """What it may do without asking; everything else that would ask is refused."""
+    runs = [f'PowerShell(& "{tool}" *)' for tool in task.tools]
+    return {"permissions": {
+        "allow": ["Read(./**)", "Edit(./**)", *runs],
+        "blockReadsOutsideWorkingDirectories": True,
+        "blockWritesOutsideWorkingDirectories": True,
+    }}
+
+
+def outside_claude(environment: dict[str, str]) -> dict[str, str]:
+    """Drop what a Claude Code session gives the programs it starts, for an app that was started by one."""
+    if INSIDE_CLAUDE not in environment:
+        return environment
+    return {name: value for name, value in environment.items() if not name.startswith("CLAUDE")}
+
+
+def describe_call(call: dict[str, Any]) -> str:
+    """A refused call in a few words."""
+    given = call.get("tool_input") or {}
+    what = given.get("command") or given.get("file_path") or given.get("path") or ""
+    return f"{call.get('tool_name', 'a tool')} {what}".strip()[:120]

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Model Forge</title>
+	<link rel="icon" href="/icon.png">
+	<link rel="stylesheet" href="css/app.css">
+	<script type="importmap">
+	{
+		"imports": {
+			"three": "./vendor/three/three.module.js",
+			"three/addons/": "./vendor/three/addons/"
+		}
+	}
+	</script>
+	<script type="module" src="js/main.js"></script>
+</head>
+<body>
+	<header id="topbar"></header>
+	<section id="update" aria-label="Update" hidden></section>
+	<section id="pending" aria-label="AI result" hidden></section>
+	<main id="workspace">
+		<section id="clips" aria-label="Clips"></section>
+		<section id="stage" aria-label="Model">
+			<div id="viewport"></div>
+			<div id="timeline"></div>
+		</section>
+		<section id="panels" aria-label="Clip details"></section>
+	</main>
+	<section id="dialog" hidden></section>
+</body>
+</html>

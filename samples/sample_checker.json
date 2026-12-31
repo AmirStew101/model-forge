@@ -1,0 +1,190 @@
+{
+ "_about": "The sample character. Only what is its own is written here; the rest is in tools/checker/defaults.py.",
+ "fps": 24,
+ "legs": [
+  {
+   "hip": "thigh.L",
+   "knee": "shin.L",
+   "ankle": "foot.L",
+   "toe": "toe.L",
+   "sole": [
+    "foot.L",
+    "toe.L"
+   ]
+  },
+  {
+   "hip": "thigh.R",
+   "knee": "shin.R",
+   "ankle": "foot.R",
+   "toe": "toe.R",
+   "sole": [
+    "foot.R",
+    "toe.R"
+   ]
+  }
+ ],
+ "joint_limits": [
+  {
+   "bones": [
+    "spine",
+    "chest"
+   ],
+   "from_rest_max_deg": 45
+  },
+  {
+   "bones": [
+    "neck",
+    "head"
+   ],
+   "from_rest_max_deg": 60
+  },
+  {
+   "bones": [
+    "forearm.L",
+    "forearm.R"
+   ],
+   "from_rest_max_deg": 150
+  },
+  {
+   "bones": [
+    "hand.L",
+    "hand.R"
+   ],
+   "from_rest_max_deg": 80
+  }
+ ],
+ "feet": {
+  "travel_mps": {
+   "walk": 0.8
+  }
+ },
+ "tell": {
+  "limbs": {
+   "arm": [
+    "upper_arm.L",
+    "upper_arm.R"
+   ]
+  },
+  "min_tell_s": {
+   "unnamed": 0.5,
+   "arm": 0.5
+  }
+ },
+ "collision": {
+  "body_meshes": [
+   "Block pelvis",
+   "Block spine",
+   "Block chest",
+   "Block neck",
+   "Block head",
+   "Block upper_arm.L",
+   "Block upper_arm.R",
+   "Block forearm.L",
+   "Block forearm.R",
+   "Block hand.L",
+   "Block hand.R",
+   "Block thigh.L",
+   "Block thigh.R",
+   "Block shin.L",
+   "Block shin.R",
+   "Block foot.L",
+   "Block foot.R",
+   "Block toe.L",
+   "Block toe.R"
+  ],
+  "parts": {
+   "torso": [
+    "pelvis"
+   ],
+   "head": [
+    "head"
+   ],
+   "upper_arm.L": [
+    "upper_arm.L"
+   ],
+   "forearm.L": [
+    "forearm.L"
+   ],
+   "thigh.L": [
+    "thigh.L"
+   ],
+   "shin.L": [
+    "shin.L"
+   ],
+   "foot.L": [
+    "foot.L"
+   ],
+   "upper_arm.R": [
+    "upper_arm.R"
+   ],
+   "forearm.R": [
+    "forearm.R"
+   ],
+   "thigh.R": [
+    "thigh.R"
+   ],
+   "shin.R": [
+    "shin.R"
+   ],
+   "foot.R": [
+    "foot.R"
+   ]
+  },
+  "movers": [
+   "forearm.L",
+   "shin.L",
+   "forearm.R",
+   "shin.R"
+  ],
+  "ignore": [
+   [
+    "forearm.L",
+    "upper_arm.L"
+   ],
+   [
+    "shin.L",
+    "thigh.L"
+   ],
+   [
+    "foot.L",
+    "shin.L"
+   ],
+   [
+    "foot.L",
+    "thigh.L"
+   ],
+   [
+    "forearm.R",
+    "upper_arm.R"
+   ],
+   [
+    "shin.R",
+    "thigh.R"
+   ],
+   [
+    "foot.R",
+    "shin.R"
+   ],
+   [
+    "foot.R",
+    "thigh.R"
+   ],
+   [
+    "thigh.L",
+    "torso"
+   ],
+   [
+    "thigh.R",
+    "torso"
+   ],
+   [
+    "upper_arm.L",
+    "torso"
+   ],
+   [
+    "upper_arm.R",
+    "torso"
+   ]
+  ]
+ }
+}
