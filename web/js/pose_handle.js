@@ -1,13 +1,17 @@
-// The handle on the bone being posed: rings to turn it in its own axes, or arrows to move it in its parent's.
+// The handle on the bone being posed or the prop being placed: rings to turn it in its own axes, or arrows to move it in
+// those of what it hangs on.
 
-import {Object3D, Quaternion, Scene, Vector3} from "three";
+import {Object3D, Scene} from "three";
 import {TransformControls} from "three/addons/controls/TransformControls.js";
+import {ownTurn, wayInParent} from "./pose_unit.js";
+
+const LETTERS = {X: "X", Y: "Y", Z: "Z"};
 
 /** What turning about each of a bone's own axes is called, and the arrows' names. */
-export const AXIS_NAMES = {
-	turn: {X: "Bend", Y: "Twist", Z: "Side"},
-	move: {X: "X", Y: "Y", Z: "Z"},
-};
+const BONE_NAMES = {turn: {X: "Bend", Y: "Twist", Z: "Side"}, move: LETTERS};
+
+/** The same for a prop, which has no bend or twist. */
+export const PROP_NAMES = {turn: LETTERS, move: LETTERS};
 
 /** Parts of the three.js handle that are not wanted: turning about the view, and moving in a plane or freely. */
 const UNWANTED = new Set(["E", "XYZE", "XY", "YZ", "XZ", "XYZ"]);
@@ -42,9 +46,10 @@ export class PoseHandle {
 		unwanted.forEach((object) => object.removeFromParent());
 		this.scene.add(this.stand, helper);
 		this.mode = "turn";
+		this.names = BONE_NAMES;
 		this.shown = false;
 
-		/** The bone's surroundings when the drag began, or null: {position, quaternion, parent, scale}. */
+		/** The bone's place when the drag began, with the stand's own position and quaternion, or null. */
 		this.from = null;
 		this.controls.addEventListener("dragging-changed", ({value}) => {
 			if (value) {
@@ -61,8 +66,14 @@ export class PoseHandle {
 			}
 		});
 		this.controls.addEventListener("objectChange", () => events.change(this.readDrag()));
+		// A press that the system takes away, as when another window comes up, ends the drag too.
+		canvas.addEventListener("lostpointercapture", () => {
+			if (this.isDragged()) {
+				this.controls.pointerUp(null);
+			}
+		});
 		canvas.addEventListener("pointermove", (event) => {
-			events.hover(this.isHeld() ? AXIS_NAMES[this.mode][this.controls.axis] : null, event);
+			events.hover(this.isHeld() ? this.names[this.mode][this.controls.axis] : null, event);
 		});
 	}
 
@@ -79,17 +90,16 @@ export class PoseHandle {
 	/** What the drag has done so far: {turn} in the bone's own axes or {move} in its parent's, in the model's units. */
 	readDrag() {
 		if (this.mode === "turn") {
-			return {turn: this.from.quaternion.clone().invert().multiply(this.stand.quaternion)};
+			return {turn: ownTurn(this.from, this.from.quaternion.clone().invert().multiply(this.stand.quaternion))};
 		}
-		const move = this.stand.position.clone().sub(this.from.position);
-		return {move: move.applyQuaternion(this.from.parent.clone().invert()).divideScalar(this.from.scale)};
+		return {move: wayInParent(this.from, this.stand.position.clone().sub(this.from.position))};
 	}
 
 	/**
-	 * Stand at a bone. `place` is {position, quaternion, parent, scale}: where the bone is, how it and its parent are
-	 * turned, and how large the model's unit is there; null hides the handle. A handle being dragged stays with the mouse.
+	 * Stand at a bone or a prop. `place` is as placeOf in pose_unit.js gives it; null hides the handle. `names` is what the
+	 * rings and arrows are called. A handle being dragged stays with the mouse.
 	 */
-	show(place, mode) {
+	show(place, mode, names = BONE_NAMES) {
 		if (this.isDragged()) {
 			return;
 		}
@@ -102,21 +112,11 @@ export class PoseHandle {
 		}
 		this.place = place;
 		this.mode = mode;
+		this.names = names;
 		this.stand.position.copy(place.position);
 		this.stand.quaternion.copy(mode === "turn" ? place.quaternion : place.parent);
 		this.stand.updateMatrixWorld();
 		this.controls.setMode(mode === "turn" ? "rotate" : "translate");
 		this.controls.attach(this.stand);
 	}
-}
-
-/** A place for the handle from a bone's own matrices, moved back by `travel`. */
-export function placeOf(bone, travel) {
-	bone.updateWorldMatrix(true, false);
-	return {
-		position: bone.getWorldPosition(new Vector3()).sub(travel),
-		quaternion: bone.getWorldQuaternion(new Quaternion()),
-		parent: bone.parent.getWorldQuaternion(new Quaternion()),
-		scale: bone.parent.getWorldScale(new Vector3()).x,
-	};
 }

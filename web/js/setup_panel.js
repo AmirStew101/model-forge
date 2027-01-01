@@ -6,6 +6,7 @@ import {buildSetting} from "./controls.js";
 import {buildDialogHead, closeDialog, openDialog, showAddModel} from "./dialogs.js";
 import {el, setOff, tip} from "./dom.js";
 import {buildFileRow} from "./file_row.js";
+import {afterPress} from "./redraw.js";
 import {isUsual, pathChoice} from "./settings_paths.js";
 import {loadSetup, openSample} from "./setup.js";
 import {guarded, state} from "./state.js";
@@ -76,7 +77,8 @@ export async function showSetup(known = null) {
 		const [, values] = await Promise.all([loadSetup(), getSettings()]);
 		Object.assign(settings, values);
 		aiChoice?.refresh();
-		draw();
+		// A path that was typed is kept by the press on the next button, which has to be there until the press is over.
+		afterPress(draw);
 	}
 
 	/** The choice of the AI. It is built once, because it may be waiting for a step while the panel is drawn again. */

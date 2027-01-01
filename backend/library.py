@@ -2,17 +2,25 @@
 import hashlib
 import re
 import shutil
+import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from backend.clips import describe_clips
-from backend.common import WORKSPACE, ForgeError, now, read_json, source_file, write_json
+from backend.calls_file import match_clips
+from backend.clips import DESCRIPTION, describe_clips, guess_fps
+from backend.common import WORKSPACE, ForgeError, new_id, now, read_json, source_file, write_json
+from backend.companions import beside
 from backend.compare import compare_files
+from backend.events_file import read_either, read_events
 from backend.glb import Glb
+from backend.limbs import limbs_of
+from backend.model_details import place_in_game
 from backend.prop_events import held_props, holding_bones
+from backend.settings import Settings
 
 MODELS = WORKSPACE / "models"
 MODEL_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -21,6 +29,10 @@ COPY_BLOCK = 4 * 1024 * 1024
 BLENDS_KEPT = 3
 REJECTED_SECONDS = 7 * 24 * 3600
 REJECTED_NAME = re.compile(r"\d+-(\d+)")
+# What a version's details say about where its events came from. An edit works on the same events and keeps it.
+EVENTS_ORIGIN = ("events_from_calls", "events_unmatched")
+# The counts of a version whose limbs could not be looked for.
+NO_LIMBS = {"arms": 0, "legs": 0, "legs_checked": 0, "knees_checked": 0}
 SOURCE_KINDS = {
     "blend": ("Blender file", ".blend"),
     "events": ("events file", ".json"),
@@ -37,15 +49,34 @@ def make_slug(name: str) -> str:
     return slug
 
 
-def read_events(path: Path) -> dict[str, Any]:
-    """Read an events file, checking that it describes clips."""
-    try:
-        events = read_json(path)
-    except (ValueError, OSError) as error:
-        raise ForgeError(f"The events file {path} cannot be read as JSON.") from error
-    if not isinstance(events, dict) or not isinstance(events.get("clips"), dict):
-        raise ForgeError(f"The events file {path} has no list of clips.")
-    return events
+def bring_events(path: Path, glb: Path, target: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Write a version's events file from the one given, and return its events and what its details say about them.
+
+    An events file is copied as it is. A calls file is written as events, each row under the clip it belongs to, with
+    the frame rate the GLB has now, so that a later change to its keys cannot change what the frames mean.
+    """
+    events, is_calls = read_either(path)
+    if not is_calls:
+        shutil.copyfile(path, target)
+        return events, {}
+    with Glb(glb) as opened:
+        events, unmatched = match_clips(events, [animation.name for animation in opened.animations])
+        events = {"fps": guess_fps(opened), **events}
+    write_json(target, events)
+    return events, {"events_from_calls": True, **({"events_unmatched": unmatched} if unmatched else {})}
+
+
+def had_events(info: dict[str, Any]) -> bool:
+    """Whether a version's details show that it had an events file when they were made."""
+    return any(clip["kind"] != "unknown" or clip["beats"] or clip["hit_windows"] for clip in info["clips"])
+
+
+def describe_version(glb: Path, events: dict[str, Any]) -> dict[str, Any]:
+    """What the app works out about a version from its own files: its clips, its parts and how many limbs it has."""
+    with Glb(glb) as opened:
+        clips = describe_clips(opened, events)
+    limbs = limbs_of(glb)
+    return {"described": DESCRIPTION, **clips, "parts": limbs["parts"], "limbs": limbs["counts"]}
 
 
 def copy_file(source: Path, target: Path) -> str:
@@ -83,13 +114,22 @@ def add_held_props(clips: list[dict[str, Any]], events: dict[str, Any]) -> None:
 class Library:
     """Adds, lists, compares and removes models. What a version holds never changes, so it is read once."""
 
-    def __init__(self) -> None:
-        """Start with nothing read."""
+    def __init__(self, settings: Settings | None = None) -> None:
+        """Start with nothing read. The settings name the game folder, by which a model's place in the game is found."""
+        self._settings = settings
+        # How often the library has changed, beside a text of this run's own, so that no two runs give the same stamp.
+        self._run, self._changes = new_id(), 0
+        # The models that are being added and do not have everything yet. They are not listed, and no change counts.
+        self._arriving: set[str] = set()
         self._lock = threading.RLock()
         self._compare_lock = threading.Lock()
         self._infos: dict[tuple[str, int], dict[str, Any]] = {}
         self._comparisons: dict[tuple[str, int, int], dict[str, Any]] = {}
         self._hashes: dict[tuple[str, int, int], str] = {}
+
+    def stamp(self) -> str:
+        """A text that differs once a model, a version or a prop was added, changed or removed. It reads no file."""
+        return f"{self._run}-{self._changes}"
 
     # Folders and records ------------------------------------------------------------------------
 
@@ -113,14 +153,45 @@ class Library:
     def info(self, model_id: str, number: int) -> dict[str, Any]:
         """A version's stored details and clips."""
         key = (model_id, number)
-        if key not in self._infos:
-            folder = self.version_folder(model_id, number)
-            info = read_json(folder / "info.json")
+        found = self._infos.get(key)
+        if found is None:
+            # Read and kept under the lock, so that what a change has just replaced is not kept after it.
+            with self._lock:
+                found = self._infos.get(key) or self._load_info(self.version_folder(model_id, number))
+                self._infos[key] = found
+        return found
+
+    def _load_info(self, folder: Path) -> dict[str, Any]:
+        """A version's details from its folder, brought up to date, with what its events say about props and bones."""
+        info = read_json(folder / "info.json")
+        if info.get("described", 0) < DESCRIPTION:
+            info = self._describe_again(folder, info)
+        info = {"parts": [], "limbs": NO_LIMBS, "events_unmatched": [], **info}
+        info["bone_sets"] = None
+        try:
             events = read_json(folder / "events.json", {})
             add_held_props(info["clips"], events)
             info["bone_sets"] = events.get("bone_sets") or None
-            self._infos[key] = info
-        return self._infos[key]
+        except Exception as error:
+            # A file that was damaged since must not hide the whole library.
+            print(f"The events of {folder} could not be read: {type(error).__name__}: {error}", file=sys.stderr)
+            info["clips"] = [{**clip, "props": None} for clip in info["clips"]]
+        return info
+
+    def _describe_again(self, folder: Path, info: dict[str, Any]) -> dict[str, Any]:
+        """Bring a version's details up to date with what the app now works out, and keep everything else in them.
+
+        Whatever goes wrong, the version keeps its older details, so that one file does not hide the whole library.
+        """
+        try:
+            events = read_json(folder / "events.json")
+            if events is None and had_events(info):
+                raise ForgeError("its events file is gone.")
+            info = {**info, **describe_version(folder / "model.glb", events or {})}
+            write_json(folder / "info.json", info)
+        except Exception as error:
+            print(f"{folder} could not be described again: {type(error).__name__}: {error}", file=sys.stderr)
+        return info
 
     def version_numbers(self, model_id: str) -> list[int]:
         """The versions a model has, oldest first."""
@@ -131,7 +202,7 @@ class Library:
         """A short line about every model, last changed first."""
         lines = []
         for path in MODELS.glob("*/model.json"):
-            if not MODEL_ID.fullmatch(path.parent.name):
+            if not MODEL_ID.fullmatch(path.parent.name) or path.parent.name in self._arriving:
                 continue
             record = read_json(path)
             lines.append({
@@ -164,11 +235,16 @@ class Library:
             "source": describe_source(record["source"]),
             "current": record["current"],
             "budgets": record.get("budgets", {}),
-            "game": record.get("game"),
+            "game": place_in_game(record, self._game_dir()),
             "test_poses": record.get("test_poses"),
+            "props_folder": record.get("props_folder"),
             "blend_behind": self.blend_behind(model_id, record["current"]),
             "versions": versions,
         }
+
+    def _game_dir(self) -> str:
+        """The game folder, or "" when none is set."""
+        return self._settings.game_dir() if self._settings else ""
 
     def pending_number(self, model_id: str) -> int | None:
         """The version that waits for a decision, or None."""
@@ -182,20 +258,32 @@ class Library:
         return number - 1 if number > 1 else None
 
     def blend_for(self, model_id: str, number: int) -> Path | None:
-        """The Blender file that belongs with a version: its own, or the source's while its GLB is the source's."""
+        """The Blender file that belongs with a version: its own, or the source's.
+
+        The source's goes only with a version that was brought in from the source, while the source GLB is still the
+        file that version was made from. An edit sent to the game may have taken that file's place.
+        """
         own = self.version_folder(model_id, number) / "model.blend"
         if own.is_file():
             return own
-        source = self.record(model_id)["source"]
+        source, info = self.record(model_id)["source"], self.info(model_id, number)
+        # A version from before this was noted was brought in from the source when it was made from that path.
+        if not info.get("from_source", info["from"] == source["glb"]):
+            return None
         if not source["blend"] or not Path(source["blend"]).is_file() or not Path(source["glb"]).is_file():
             return None
-        if self._hash(Path(source["glb"])) != self.info(model_id, number)["sha256"]:
+        if self._hash(Path(source["glb"])) != info["sha256"]:
             return None
         return Path(source["blend"])
 
-    def checked_files(self, files: dict[str, str]) -> dict[str, str | None]:
-        """The full paths of a model's files once checked; one left empty is None."""
-        return {kind: self._checked_source(kind, path) for kind, path in files.items()}
+    def files_for(self, model: Path, given: dict[str, str | None]) -> dict[str, str | None]:
+        """The full paths of the files a model is made with, once checked.
+
+        One that is None is looked for beside the model's own file; one given as "" is left out.
+        """
+        found = beside(model)
+        chosen = {kind: found[kind] if path is None else path for kind, path in given.items()}
+        return {kind: self._checked_source(kind, path or "") for kind, path in chosen.items()}
 
     def blend_behind(self, model_id: str, number: int) -> list[str] | None:
         """What the last audit found the version's Blender file to lack; None when that file was never compared."""
@@ -210,23 +298,22 @@ class Library:
         self,
         name: str,
         glb: str,
-        blend: str | None,
-        events: str | None,
-        checker_config: str | None,
+        blend: str | None = None,
+        events: str | None = None,
+        checker_config: str | None = None,
+        physics_config: str | None = None,
+        finish: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
-        """Add a model with its GLB as version 1."""
+        """Add a model with its GLB as version 1. A file not given is looked for beside the GLB; "" is none.
+
+        `finish` gets the model's id and adds what else belongs to it, before anyone is told of the model.
+        """
         if not name.strip():
             raise ForgeError("Give the model a name.")
         glb_path = source_file(glb, "GLB", ".glb")
-        events_path = self._events_for(glb_path, events)
-        source = {
-            "glb": str(glb_path),
-            "blend": self._checked_source("blend", blend or ""),
-            "events": str(events_path) if events_path else None,
-            "checker_config": self._checked_source("checker_config", checker_config or ""),
-            "physics_config": None,
-        }
-        return self._add(name, source, glb_path, {}, {})
+        given = {"blend": blend, "events": events, "checker_config": checker_config, "physics_config": physics_config}
+        source = {"glb": str(glb_path), **self.files_for(glb_path, given)}
+        return self._add(name, source, glb_path, {"from_source": True}, {}, finish)
 
     def add_made_model(
         self,
@@ -236,10 +323,11 @@ class Library:
         blend: str | None,
         files: dict[str, str | None],
         model_blend: Path,
+        finish: Callable[[str], None],
     ) -> dict[str, Any]:
         """Add a model whose GLB was made from another kind of file, keeping the Blender file that was made with it."""
-        sources = {"glb": source, "blend": blend, "physics_config": None, **files}
-        return self._add(name, sources, glb, {"from": source}, {"model.blend": model_blend})
+        sources = {"glb": source, "blend": blend, **files}
+        return self._add(name, sources, glb, {"from": source}, {"model.blend": model_blend}, finish)
 
     def _add(
         self,
@@ -248,8 +336,9 @@ class Library:
         glb: Path,
         details: dict[str, Any],
         files: dict[str, Path],
+        finish: Callable[[str], None] | None,
     ) -> dict[str, Any]:
-        """Store version 1 and the record of a new model."""
+        """Store version 1 and the record of a new model, and let `finish` add to it before it is listed."""
         events = Path(source["events"]) if source["events"] else None
         with self._lock:
             model_id = self._free_id(name)
@@ -260,16 +349,31 @@ class Library:
                 shutil.rmtree(folder, ignore_errors=True)
                 raise
             record = {"id": model_id, "name": name.strip(), "source": source, "current": 1, "updated": now()}
+            self._arriving.add(model_id)
             write_json(folder / "model.json", record)
+        # Outside the lock: what finishes a model may take locks of its own first.
+        try:
+            if finish:
+                finish(model_id)
+        finally:
+            with self._lock:
+                self._arriving.discard(model_id)
+                self._changes += 1
         return self.model(model_id)
 
     def add_version(self, model_id: str, glb: str, events: str | None, label: str) -> int:
-        """Add a version from any file, leaving the current version as it is."""
+        """Add a version from any file, leaving the current version as it is.
+
+        Events not given are looked for beside the file; "" is none. A version added from the model's own source file
+        counts as brought in from the source, so the source's Blender file goes with it.
+        """
         glb_path = source_file(glb, "GLB", ".glb")
-        events_path = self._events_for(glb_path, events)
+        found = self.files_for(glb_path, {"events": events})["events"]
+        events_path = Path(found) if found else None
         with self._lock:
             self._refuse_while_pending(model_id)
-            return self._append_version(model_id, glb_path, events_path, label, False)
+            from_source = glb_path.resolve() == Path(self.record(model_id)["source"]["glb"]).resolve()
+            return self._append_version(model_id, glb_path, events_path, label, False, from_source)
 
     def refresh(self, model_id: str) -> dict[str, Any]:
         """Bring in the source GLB as the new current version when no version holds that file yet."""
@@ -315,6 +419,7 @@ class Library:
             record.update(details)
             record["updated"] = now()
             write_json(self.folder(model_id) / "model.json", record)
+            self._changes += 1
         return self.model(model_id)
 
     def remove_model(self, model_id: str) -> None:
@@ -329,6 +434,7 @@ class Library:
             shutil.rmtree(leaving, ignore_errors=True)
             self._infos = {key: info for key, info in self._infos.items() if key[0] != model_id}
             self._comparisons = {key: found for key, found in self._comparisons.items() if key[0] != model_id}
+            self._changes += 1
 
     def rename_version(self, model_id: str, number: int, label: str) -> dict[str, Any]:
         """Change the label of a version."""
@@ -336,6 +442,7 @@ class Library:
             path = self.version_folder(model_id, number) / "info.json"
             write_json(path, {**read_json(path), "label": label.strip()})
             self._infos.pop((model_id, number), None)
+            self._changes += 1
         return self.model(model_id)
 
     def set_props(self, model_id: str, props: list[dict[str, Any]]) -> None:
@@ -344,6 +451,8 @@ class Library:
             record = self.record(model_id)
             record["props"] = props
             write_json(self.folder(model_id) / "model.json", record)
+            if model_id not in self._arriving:
+                self._changes += 1
 
     def set_session(self, model_id: str, session: str | None, provider: str) -> None:
         """Keep the id of the model's own AI conversation, or forget it, and which AI it is with."""
@@ -366,6 +475,9 @@ class Library:
         with self._lock:
             self._refuse_while_pending(model_id)
             number = self.version_numbers(model_id)[-1] + 1
+            if events:
+                base = self.info(model_id, details["base"])
+                details = {**{key: base[key] for key in EVENTS_ORIGIN if base.get(key)}, **details}
             self._store_version(self.folder(model_id), number, glb, events, label, details, files)
             self._set_pending(model_id, number)
             self._drop_old_blends(model_id)
@@ -416,6 +528,7 @@ class Library:
             record["current"] = current
         record["updated"] = now()
         write_json(self.folder(model_id) / "model.json", record)
+        self._changes += 1
 
     def _refuse_while_pending(self, model_id: str) -> None:
         """Refuse a new version while one waits for a decision."""
@@ -447,22 +560,19 @@ class Library:
             read_events(path)
         return str(path)
 
-    def _events_for(self, glb: Path, events: str | None) -> Path | None:
-        """The events file named, or else events.json beside the GLB when there is one."""
-        if events:
-            return source_file(events, "events file", ".json")
-        beside = glb.with_name("events.json")
-        return beside if beside.is_file() else None
-
-    def _append_version(self, model_id: str, glb: Path, events: Path | None, label: str, make_current: bool) -> int:
-        """Store the next version and note the change on the model."""
+    def _append_version(
+        self, model_id: str, glb: Path, events: Path | None, label: str, is_source: bool, from_source: bool = False,
+    ) -> int:
+        """Store the next version and note the change on the model; one from the model's source becomes the current one."""
         record = self.record(model_id)
         number = self.version_numbers(model_id)[-1] + 1
-        self._store_version(self.folder(model_id), number, glb, events, label)
-        if make_current:
+        details = {"from_source": is_source or from_source}
+        self._store_version(self.folder(model_id), number, glb, events, label, details)
+        if is_source:
             record["current"] = number
         record["updated"] = now()
         write_json(self.folder(model_id) / "model.json", record)
+        self._changes += 1
         return number
 
     def _store_version(
@@ -479,13 +589,11 @@ class Library:
         draft = model_folder / "versions" / f".new-{uuid.uuid4().hex[:8]}"
         draft.mkdir(parents=True)
         try:
-            described: dict[str, Any] = {}
-            if events:
-                described = read_events(events)
-                shutil.copyfile(events, draft / "events.json")
             digest = copy_file(glb, draft / "model.glb")
-            with Glb(draft / "model.glb") as opened:
-                clips = describe_clips(opened, described)
+            described: dict[str, Any] = {}
+            origin: dict[str, Any] = {}
+            if events:
+                described, origin = bring_events(events, draft / "model.glb", draft / "events.json")
             info = {
                 "created": now(),
                 "label": label.strip(),
@@ -493,7 +601,8 @@ class Library:
                 "sha256": digest,
                 "from": str(glb),
                 **(details or {}),
-                **clips,
+                **origin,
+                **describe_version(draft / "model.glb", described),
             }
             for name, path in (files or {}).items():
                 shutil.move(path, draft / name)

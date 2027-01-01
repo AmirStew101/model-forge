@@ -1,7 +1,7 @@
 // A dropdown for a long list, which is searched by typing.
 
 import {setAllOff} from "./controls.js";
-import {el} from "./dom.js";
+import {el, fillField} from "./dom.js";
 
 /**
  * Build the dropdown, which is a control as controls.js describes them. `groups` is a list of {title, names}; the answer
@@ -122,7 +122,7 @@ export function buildSearchSelect(groups, placeholder) {
 		read: () => chosen,
 		write: (name) => {
 			chosen = name ?? "";
-			input.value = chosen;
+			fillField(input, chosen);
 		},
 		listen: (changed) => {
 			onChange = changed;

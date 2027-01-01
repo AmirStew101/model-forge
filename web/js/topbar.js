@@ -1,9 +1,11 @@
-// The top bar: model and version pickers, new-file check, checks, compare, running jobs and the message line.
+// The top bar: model and version pickers, new-file check, checks, compare and the windows. Running jobs and the message line
+// are over the 3D view, because they come and go by themselves and would push the page from under the pointer.
 
 import {
 	checkClips,
 	checkForNewFile,
 	isPending,
+	makeCurrent,
 	openModel,
 	openVersion,
 	otherVersions,
@@ -15,19 +17,21 @@ import {askToSend} from "./game.js";
 import {showHelp} from "./help_dialog.js";
 import {setMenu} from "./menu.js";
 import {versionMenu} from "./menus.js";
-import {checkReason, compareReason, heldReason, refreshReason, sendGameReason} from "./off.js";
+import {checkReason, compareReason, heldReason, makeCurrentReason, refreshReason, sendGameReason} from "./off.js";
 import {showSettings} from "./settings_dialog.js";
 import {neededCount} from "./setup.js";
 import {showSetup} from "./setup_panel.js";
-import {guarded, isActive, setState, state, watch} from "./state.js";
-import {OFF} from "./tips_text.js";
+import {guarded, isActive, setState, state, versionEntry, watch} from "./state.js";
+import {OFF, TIPS} from "./tips_text.js";
+import {refresh as refreshPage} from "./update.js";
 
 /** Value of the model picker's entry that opens the add-model form. */
 const ADD_MODEL = "\u0000add";
 
-/** Name of a version in the pickers, such as "v2 · Jan 5, 2026, 10:30 AM". */
-function versionTitle(version) {
-	return `${versionName(version)} · ${formatDate(version.created)}`;
+/** Name of a version in the pickers, such as "v2 · current · Jan 5, 2026, 10:30 AM". */
+function versionTitle(version, model) {
+	const mark = version.n === model.current ? "current" : "";
+	return [versionName(version), mark, formatDate(version.created)].filter(Boolean).join(" · ");
 }
 
 /** Fill a picker with [value, text, disabled?] entries and select one. */
@@ -42,9 +46,12 @@ function fillPicker(picker, options, selected) {
 export function buildTopbar(root) {
 	const modelPicker = el("select", {"aria-label": "Model", className: "model-picker", dataset: tip("model")});
 	const versionPicker = el("select", {"aria-label": "Version", className: "version-picker", dataset: tip("version")});
+	// Shown beside the picker while another version than the current one is looked at.
+	const currentButton = el("button", {textContent: TIPS.menu_make_current.name, hidden: true, dataset: tip("menu_make_current")});
 	const addButton = el("button", {textContent: "Add version…", dataset: tip("add_version"), onclick: showAddVersion});
 	const refreshButton = el("button", {textContent: "Check for new file", dataset: tip("check_file")});
 	const checkButton = el("button", {textContent: "Run checks", dataset: tip("run_checks")});
+	const propsButton = el("button", {textContent: TIPS.props_open.name, dataset: tip("props_open")});
 	const sendButton = el("button", {textContent: "Send to game…", dataset: tip("send_game")});
 	const compareButton = el("button", {textContent: "Compare", dataset: tip("compare")});
 	const otherPicker = el("select", {
@@ -55,6 +62,12 @@ export function buildTopbar(root) {
 	});
 	const message = el("div", {className: "message", role: "status"});
 	const jobs = el("div", {className: "jobs"});
+	const refresh = el("button", {
+		className: "icon",
+		textContent: "↻",
+		"aria-label": "Refresh",
+		dataset: tip("refresh_page"),
+	});
 	const settings = el("button", {
 		className: "icon",
 		textContent: "⚙",
@@ -76,6 +89,12 @@ export function buildTopbar(root) {
 		setOff(checkButton, checkReason() ?? busy(checkButton));
 		setOff(sendButton, sendGameReason() ?? busy(sendButton));
 		setOff(compareButton, compareReason());
+		setOff(propsButton, state.model === null ? OFF.no_model : null);
+		// A version can be gone from the model a moment before another one is shown.
+		const entry = state.model && versionEntry(state.version);
+		// A result that waits is decided on in its own bar.
+		currentButton.hidden = !entry || entry.n === state.model.current || isPending(entry);
+		setOff(currentButton, currentButton.hidden ? null : makeCurrentReason() ?? busy(currentButton));
 	}
 
 	/** Run a server action with its button off, so it cannot be started twice. */
@@ -100,7 +119,10 @@ export function buildTopbar(root) {
 	otherPicker.onchange = () => guarded(() => setCompare(Number(otherPicker.value)));
 	refreshButton.onclick = () => runFrom(refreshButton, checkForNewFile);
 	checkButton.onclick = () => runFrom(checkButton, () => checkClips());
+	currentButton.onclick = () => runFrom(currentButton, makeCurrent);
+	propsButton.onclick = () => showSettings("props");
 	sendButton.onclick = () => runFrom(sendButton, () => askToSend());
+	refresh.onclick = () => refreshPage();
 	settings.onclick = () => showSettings();
 	help.onclick = showHelp;
 	setupMark.onclick = () => showSetup();
@@ -112,18 +134,18 @@ export function buildTopbar(root) {
 		el("h1", {textContent: "Model Forge"}),
 		modelPicker,
 		versionPicker,
+		currentButton,
 		addButton,
 		compareButton,
 		otherPicker,
 		refreshButton,
 		checkButton,
+		propsButton,
 		sendButton,
-		message,
-		jobs,
 		setupMark,
-		settings,
-		help,
+		el("div", {className: "topbar-icons"}, refresh, settings, help),
 	);
+	document.getElementById("viewport").append(el("div", {className: "view-top"}, jobs, message));
 	drawButtons();
 
 	watch(["models", "model"], () => {
@@ -132,10 +154,10 @@ export function buildTopbar(root) {
 		fillPicker(modelPicker, [...none, ...options, [ADD_MODEL, "Add model…"]], state.model?.id ?? "");
 		versionPicker.hidden = state.model === null;
 	});
-	watch(["model", "jobs", "pending"], drawButtons);
+	watch(["model", "jobs", "pending", "applying"], drawButtons);
 	watch(["model", "version", "compare", "otherVersion"], () => {
 		const {model, version} = state;
-		const titles = new Map(model.versions.map((entry) => [entry.n, versionTitle(entry)]));
+		const titles = new Map(model.versions.map((entry) => [entry.n, versionTitle(entry, model)]));
 		const others = otherVersions(model, version);
 		const newestFirst = [...model.versions].sort((first, second) => second.n - first.n);
 		// A waiting result is opened from its bar; it is no version to work from until it is accepted.
@@ -152,12 +174,15 @@ export function buildTopbar(root) {
 	});
 	watch(["message"], () => drawMessage(message));
 	watch(["jobs"], () => drawJobs(jobs));
+	drawMessage(message);
+	drawJobs(jobs);
 }
 
 /** Write the message line, with a button that clears it. */
 function drawMessage(root) {
 	root.replaceChildren();
 	root.classList.toggle("error", state.message?.error ?? false);
+	root.hidden = state.message === null;
 	if (state.message) {
 		const close = el("button", {
 			className: "quiet",
@@ -166,8 +191,7 @@ function drawMessage(root) {
 			dataset: tip("dismiss"),
 		});
 		close.onclick = () => setState({message: null});
-		const {text} = state.message;
-		root.append(el("span", {textContent: text, dataset: tip("message", text)}), close);
+		root.append(el("span", {textContent: state.message.text, dataset: tip("message")}), close);
 	}
 }
 
@@ -175,6 +199,7 @@ function drawMessage(root) {
 function drawJobs(root) {
 	const active = state.jobs.filter(isActive);
 	root.replaceChildren();
+	root.hidden = active.length === 0;
 	if (active.length === 0) {
 		return;
 	}

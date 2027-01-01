@@ -2,7 +2,9 @@
 import math
 import re
 import shutil
+import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -11,8 +13,10 @@ from backend.common import ForgeError, new_id, source_file
 from backend.glb import Glb
 from backend.library import Library, copy_file, read_events
 from backend.prop_events import ATTACHMENTS
+from backend.prop_files import file_of, folders_of, plain_objects
 
 IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+NO_BONES = "The events file names no bone that holds {thing}, so it cannot be added. Add it as a prop of your own."
 KEPT_FILE = re.compile(r"[0-9a-f]{64}\.glb")
 
 
@@ -57,35 +61,99 @@ class Props:
         path = self._checked_glb(glb, "prop's GLB")
         with self._lock:
             prop = self._record(name.strip(), path, self._keep(model_id, path), bone, placed, (group or name).strip())
-            self._library.set_props(model_id, [*self._library.record(model_id).get("props", []), prop])
+            self._keep_list(model_id, [*self._library.record(model_id).get("props", []), prop])
         return self._shown(model_id, prop)
+
+    def found(self, model_id: str) -> dict[str, Any]:
+        """The things the events file places, each with its GLB when there is one, and the other things near the model.
+
+        Nothing says which bone holds one of the others, so they are only offered. `more` says that a folder has more
+        files than were looked at.
+        """
+        record = self._library.record(model_id)
+        placed = self._placed(model_id)
+        taken = {Path(entry["glb"]) for entry in placed if entry["glb"]}
+        used = {known_file_name(prop).lower() for prop in record.get("props", [])}
+        others, has_more = plain_objects(
+            folders_of(record), Path(record["source"]["glb"]), lambda path: path in taken or path.name.lower() in used
+        )
+        beside = [{"name": path.stem, "glb": str(path)} for path in others]
+        return {"placed": placed, "beside": beside, "more": has_more, "folder": record.get("props_folder")}
+
+    def _placed(self, model_id: str) -> list[dict[str, Any]]:
+        """Every thing the events file places: its GLB when one is found, its bones, and whether the model has it.
+
+        The model has it when every bone that holds it has its prop: with one of two hands removed it can be added
+        again.
+
+        A thing that no bone holds cannot be added, so no GLB is given for it.
+        """
+        record = self._library.record(model_id)
+        folders, model = folders_of(record), Path(record["source"]["glb"])
+        there = {(prop["group"], prop["bone"]) for prop in record.get("props", [])}
+        placed = []
+        for thing, bones in self._places(model_id).items():
+            glb = file_of(thing, folders, model) if bones else None
+            path = str(glb) if glb else None
+            added = bool(bones) and all((thing, bone) in there for bone in bones)
+            placed.append({"thing": thing, "glb": path, "bones": list(bones), "added": added})
+        return placed
+
+    def add_found(self, model_id: str) -> list[dict[str, Any]]:
+        """Make the props of every thing the events file places whose GLB is found, but for those the model has.
+
+        One that cannot be used does not keep the others from being made; when none can, the first says why.
+        """
+        made, problems = [], []
+        for entry in self._placed(model_id):
+            if not entry["bones"] and not entry["added"]:
+                problems.append(ForgeError(NO_BONES.format(thing=entry["thing"])))
+            if entry["added"] or entry["glb"] is None:
+                continue
+            try:
+                made += self.add_from_events(model_id, {entry["thing"]: entry["glb"]})
+            except ForgeError as error:
+                problems.append(error)
+        if problems and not made:
+            raise problems[0]
+        return made
+
+    def add_to_new(self, model_id: str) -> None:
+        """Give a model that was just added the props that are found. Whatever is wrong with them, the model stays."""
+        try:
+            self.add_found(model_id)
+        except Exception as error:
+            print(f"The props of {model_id} could not be added: {error}", file=sys.stderr)
 
     def add_from_events(self, model_id: str, files: dict[str, str]) -> list[dict[str, Any]]:
         """Make a prop for every thing and bone the events file places, from one GLB for each thing.
 
-        The props it made before for the same things and bones are replaced.
+        Only the missing ones are made: a prop that is there is left as it is, with the placing a person may have given
+        it.
         """
         if not files:
             raise ForgeError("Give the GLB of at least one prop.")
-        events_file = self._library.version_folder(model_id, self._library.record(model_id)["current"]) / "events.json"
-        places = read_events(events_file).get(ATTACHMENTS, {}) if events_file.is_file() else {}
+        places = self._places(model_id)
         if not places:
             raise ForgeError("The current version's events file does not say where props sit.")
         unknown = [name for name in files if name not in places]
         if unknown:
             raise ForgeError(f"The events file has no prop called {', '.join(unknown)}. It has {', '.join(places)}.")
+        unheld = next((name for name in files if not places[name]), None)
+        if unheld is not None:
+            raise ForgeError(NO_BONES.format(thing=unheld))
         self._check_bones(model_id, [bone for name in files for bone in places[name]])
         paths = {name: self._checked_glb(glb, f"GLB of {name}") for name, glb in files.items()}
         made = []
         with self._lock:
+            before = self._library.record(model_id).get("props", [])
+            there = {(prop["group"], prop["bone"]) for prop in before}
             for name, path in paths.items():
                 kept = self._keep(model_id, path)
                 for bone, matrix in places[name].items():
-                    made.append(self._record(f"{name} {bone}", path, kept, bone, check_matrix(matrix), name))
-            replaced = {(prop["group"], prop["bone"]) for prop in made}
-            before = self._library.record(model_id).get("props", [])
-            others = [prop for prop in before if (prop["group"], prop["bone"]) not in replaced]
-            self._library.set_props(model_id, others + made)
+                    if (name, bone) not in there:
+                        made.append(self._record(f"{name} {bone}", path, kept, bone, check_matrix(matrix), name))
+            self._keep_list(model_id, before + made)
             self._drop_unused(model_id)
         return [self._shown(model_id, prop) for prop in made]
 
@@ -103,7 +171,7 @@ class Props:
             prop = self._find(props, prop_id)
             prop["file_name"] = known_file_name(prop)
             prop.update(values)
-            self._library.set_props(model_id, props)
+            self._keep_list(model_id, props)
         return self._shown(model_id, prop)
 
     def remove(self, model_id: str, prop_id: str) -> None:
@@ -111,8 +179,20 @@ class Props:
         with self._lock:
             props = self._library.record(model_id).get("props", [])
             props.remove(self._find(props, prop_id))
-            self._library.set_props(model_id, props)
+            self._keep_list(model_id, props)
             self._drop_unused(model_id)
+
+    def _keep_list(self, model_id: str, props: list[dict[str, Any]]) -> None:
+        """Keep a model's list of props."""
+        self._library.set_props(model_id, props)
+
+    def _places(self, model_id: str) -> dict[str, dict[str, Any]]:
+        """The things the current version's events file places, each with the matrix on every bone that holds it."""
+        events_file = self._library.version_folder(model_id, self._library.record(model_id)["current"]) / "events.json"
+        places = read_events(events_file).get(ATTACHMENTS) if events_file.is_file() else None
+        if not isinstance(places, dict):
+            return {}
+        return {thing: bones for thing, bones in places.items() if isinstance(bones, dict)}
 
     def _folder(self, model_id: str) -> Path:
         """Where a model's prop files are."""

@@ -3,6 +3,8 @@
 // Parts are kept in state.parts under the GLB's own names. The frames are state.range when a section is marked, the
 // whole clip when state.wholeClip is set, and otherwise the frame showing.
 
+import {isStepOpen, withoutStep} from "./history.js";
+import {mainOf, restOfBody, topsOf, withAllBelow} from "./skeleton.js";
 import {currentFrame, setState, state, toSourceFrame, watch} from "./state.js";
 
 /** The kinds of clip that move only some bones, in the order their groups are shown. */
@@ -27,13 +29,16 @@ export function kindBones(kind) {
 
 /**
  * The model's bones in groups, as [{title, bones: [{name, depth}]}]. `depth` counts the bones above one in its group.
- * A model whose clips and events name no kinds has one group.
+ * A model whose clips and events name no kinds is grouped by its limbs, and has one group when none were found.
  */
 export function partGroups() {
 	if (!state.rig) {
 		return [];
 	}
-	const groups = KIND_GROUPS.map(([kind, title]) => ({title, names: kindBones(kind)}));
+	let groups = KIND_GROUPS.map(([kind, title]) => ({title, names: kindBones(kind)}));
+	if (groups.every(({names}) => names.size === 0)) {
+		groups = (state.limbParts ?? []).map(({title, bones}) => ({title, names: new Set(bones)}));
+	}
 	const taken = new Set();
 	const filled = groups.map(({title, names}) => {
 		const own = state.rig.bones.filter(({name}) => names.has(name) && !taken.has(name));
@@ -55,26 +60,50 @@ function withDepth(bones) {
 	});
 }
 
-/** A bone and every bone below it. */
-export function withChildren(name) {
-	const found = new Set([name]);
-	// The bones are listed from the root down, so a parent always comes before its children.
-	for (const bone of state.rig.bones) {
-		if (found.has(bone.parent)) {
-			found.add(bone.name);
-		}
-	}
-	return [...found];
+/** The model's bones, or none while it is loading. */
+const bones = () => state.rig?.bones ?? [];
+
+/** These parts and every part below them, to the tips. */
+export function withPartsBelow(names) {
+	return withAllBelow(bones(), names);
 }
 
-/** Select these parts and no others. */
+/** The parts above these: the rest of the body, without what is below them. */
+export function partsAbove(names) {
+	return restOfBody(bones(), names);
+}
+
+/** Those of these parts that none of the others carries: the ones a pose changes, while the rest go along. */
+export function topParts(names = state.parts) {
+	return topsOf(bones(), names);
+}
+
+/** The selected part that leads the others when posing: the one selected first, or the topmost one that carries it. */
+export function mainPart() {
+	return mainOf(bones(), state.parts);
+}
+
+/** Select these parts and no others. During a drag nothing happens, because the drag works on those it began with. */
 export function selectParts(names) {
+	if (isStepOpen()) {
+		return;
+	}
 	setState({parts: [...new Set(names)], tintMesh: null});
 }
 
-/** Add parts to the selection. The last one gets the handle when posing. */
+/** Add parts to the selection. The one selected first stays first, because it leads the others when posing. */
 export function addParts(names) {
-	selectParts([...state.parts.filter((name) => !names.includes(name)), ...names]);
+	selectParts([...state.parts, ...names]);
+}
+
+/** Select every part below these as well. */
+export function selectBelow(names = state.parts) {
+	selectParts(withPartsBelow(names));
+}
+
+/** Select the parts above these instead of them. */
+export function selectAbove(names = state.parts) {
+	selectParts(partsAbove(names));
 }
 
 /** Add a part, or take it out when it is already selected. */
@@ -87,8 +116,11 @@ export function togglePart(name) {
 	}
 }
 
-/** Forget the parts and the frames. */
+/** Forget the parts and the frames, but not during a drag. */
 export function clearSelection() {
+	if (isStepOpen()) {
+		return;
+	}
 	setState({parts: [], range: null, wholeClip: false, faultFilter: false});
 }
 
@@ -120,7 +152,7 @@ export function followSelection() {
 	watch(["rig"], () => {
 		const known = new Set(state.rig?.bones.map(({name}) => name));
 		if (state.rig && state.parts.some((name) => !known.has(name))) {
-			selectParts(state.parts.filter((name) => known.has(name)));
+			withoutStep(() => selectParts(state.parts.filter((name) => known.has(name))));
 		}
 	});
 	watch(["parts"], () => {

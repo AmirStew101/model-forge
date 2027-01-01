@@ -61,6 +61,10 @@ class Body:
             part[i] = roots.get(glb.names[i], part[parent] if parent >= 0 else None)
         return part
 
+    def nodes_of(self, name):
+        """The nodes that belong to a part."""
+        return [i for i, part in enumerate(self._parts()) if part == name]
+
     def solid(self, name):
         """A part as a closed volume: its own skin with every opening capped by a fan to the opening's middle.
 

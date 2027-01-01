@@ -1,4 +1,4 @@
-// Finds the bone under the pointer by drawing one pixel of the model in which the color stands for a bone.
+// Finds the bone or the prop under the pointer by drawing one pixel in which the color stands for it.
 //
 // The models have hundreds of thousands of triangles that bend with the bones, which is far too much to search on the
 // processor for every click, and is what the graphics card does anyway.
@@ -8,10 +8,17 @@ import * as THREE from "three";
 /** Layer that only the model's own meshes are on, so the floor, props and lines are left out. */
 export const MODEL_LAYER = 1;
 
+/** Layer that one prop at a time is put on while it is looked for. */
+const PROP_LAYER = 2;
+
 /** The one pixel, and the camera and material it is drawn with. */
 const target = new THREE.WebGLRenderTarget(1, 1);
 const pixel = new Uint8Array(4);
 const pickMaterial = new THREE.MeshBasicMaterial({side: THREE.DoubleSide});
+
+/** What the props are drawn with. Half blue tells them from the model, and red gives the prop's number. */
+const propMaterial = new THREE.MeshBasicMaterial({side: THREE.DoubleSide});
+const PROP_BLUE = 0.5;
 
 // A bone's number goes into red and green; blue says that there is a model at all.
 pickMaterial.onBeforeCompile = (shader) => {
@@ -48,10 +55,11 @@ export function preparePicking(meshes) {
 }
 
 /**
- * Find the number of the bone that most moves the surface at a place in a picture, or null where the model is not.
- * `x` and `y` are in pixels from the picture's top left corner, `width` and `height` its size.
+ * Find what is at a place in a picture: {bone}, the number of the bone that most moves the surface there, {prop}, the id of
+ * a prop that is in front, or {} where neither is. `x` and `y` are in pixels from the picture's top left corner, `width`
+ * and `height` its size. `props` holds the objects of the props to look at by id; without it the model alone counts.
  */
-export function pickBone(renderer, scene, camera, {x, y, width, height}) {
+export function pickThing(renderer, scene, camera, {x, y, width, height}, props = new Map()) {
 	const {background} = scene;
 	const clearColor = renderer.getClearColor(new THREE.Color());
 	const clearAlpha = renderer.getClearAlpha();
@@ -67,6 +75,17 @@ export function pickBone(renderer, scene, camera, {x, y, width, height}) {
 	renderer.setClearColor(0x000000, 0);
 	renderer.clear();
 	renderer.render(scene, camera);
+
+	// The props go over the same pixel, which keeps how far the model is, so one behind it does not show.
+	const shown = [...props].filter(([, object]) => object.visible);
+	scene.overrideMaterial = propMaterial;
+	camera.layers.set(PROP_LAYER);
+	shown.forEach(([, object], index) => {
+		propMaterial.color.setRGB(index / 255, 0, PROP_BLUE, THREE.LinearSRGBColorSpace);
+		object.traverse((part) => part.layers.enable(PROP_LAYER));
+		renderer.render(scene, camera);
+		object.traverse((part) => part.layers.disable(PROP_LAYER));
+	});
 	renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
 
 	renderer.setRenderTarget(null);
@@ -76,5 +95,8 @@ export function pickBone(renderer, scene, camera, {x, y, width, height}) {
 	renderer.shadowMap.autoUpdate = shadows;
 	scene.overrideMaterial = null;
 	scene.background = background;
-	return pixel[2] > 0 ? pixel[0] + 256 * pixel[1] : null;
+	if (pixel[2] === 0) {
+		return {};
+	}
+	return pixel[2] < 255 ? {prop: shown[pixel[0]][0]} : {bone: pixel[0] + 256 * pixel[1]};
 }

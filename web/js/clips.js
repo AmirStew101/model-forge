@@ -1,4 +1,4 @@
-// The numbered clip list on the left, grouped by kind, with a filter.
+// The numbered clip list on the left, under headings by kind and by name, with a filter.
 
 import {selectClip} from "./actions.js";
 import {el, formatSeconds, tip} from "./dom.js";
@@ -7,12 +7,11 @@ import {clipMenu} from "./menus.js";
 import {clipChange, isUnfinished, state, watch} from "./state.js";
 
 /** Heading of each kind of clip, in the order shown. */
-const GROUPS = [
+const KIND_HEADINGS = [
 	["full_body", "Full body"],
 	["upper_body", "Upper body"],
 	["legs", "Legs"],
 	["face", "Face"],
-	["unknown", "Other"],
 ];
 
 /** Element that holds the groups. */
@@ -27,9 +26,18 @@ let visibleNames = [];
 /** Row element of each showing clip by name. */
 let rows = new Map();
 
-/** Group key of a clip. A kind the list does not know goes under Other. */
-function groupOf(clip) {
-	return GROUPS.some(([kind]) => kind === clip.kind) ? clip.kind : "unknown";
+/**
+ * Put clips under their headings, as [{title, clips}] without the empty ones: the kinds, then each clip's `group` in the
+ * order the groups come, then "Other" for those with neither. A kind the list does not know counts as none.
+ */
+export function underHeadings(clips) {
+	const isListed = (clip) => KIND_HEADINGS.some(([kind]) => kind === clip.kind);
+	const kinds = KIND_HEADINGS.map(([kind, title]) => ({title, clips: clips.filter((clip) => clip.kind === kind)}));
+	const rest = clips.filter((clip) => !isListed(clip));
+	const named = Map.groupBy(rest.filter((clip) => clip.group), (clip) => clip.group);
+	const groups = [...named].map(([title, members]) => ({title, clips: members}));
+	const other = {title: "Other", clips: rest.filter((clip) => !clip.group)};
+	return [...kinds, ...groups, other].filter((heading) => heading.clips.length > 0);
 }
 
 /** Whether a clip matches the filter by name or by number. */
@@ -97,11 +105,7 @@ function drawList() {
 	const groups = [];
 	visibleNames = [];
 	rows = new Map();
-	for (const [kind, title] of GROUPS) {
-		const clips = shown.filter((clip) => groupOf(clip) === kind);
-		if (clips.length === 0) {
-			continue;
-		}
+	for (const {title, clips} of underHeadings(shown)) {
 		const group = el("div", {role: "group", "aria-label": title}, el("h2", {textContent: `${title} ${clips.length}`}));
 		for (const clip of clips) {
 			const row = buildRow(clip);

@@ -11,6 +11,7 @@ import numpy as np
 from backend.common import ForgeError
 
 LONGEST_BLEND = 1000
+# In the world, in metres.
 FARTHEST_MOVE = 100.0
 # With no blend the change starts and ends within this many frames of the span.
 SUDDEN = 0.01
@@ -120,11 +121,10 @@ class BoneChange:
             self.turn = rotation / length * (1 if rotation[3] >= 0 else -1)
             if np.linalg.norm(self.turn[:3]) < NO_TURN:
                 self.turn = None
-        if self.move is not None:
-            if np.linalg.norm(self.move) > FARTHEST_MOVE:
-                raise ForgeError(f"The move of {self.bone} is too far.")
-            if not self.move.any():
-                self.move = None
+        if self.move is not None and not self.move.any():
+            self.move = None
+        # How far the move goes in the world, in metres, once `measure_move` has worked it out.
+        self.distance = 0.0
 
     def _numbers(self, value: Any, count: int, what: str) -> np.ndarray | None:
         """A list of so many numbers, or a refusal; None when it was left out."""
@@ -135,6 +135,14 @@ class BoneChange:
         if not all(type(number) in (int, float) and math.isfinite(number) for number in value):
             raise ForgeError(f"The {what} of {self.bone} must be {count} numbers.")
         return np.array(value, dtype=np.float64)
+
+    def measure_move(self, parent: np.ndarray) -> None:
+        """Work out how far the move goes and refuse one that goes too far. `parent` takes the parent's units to metres."""
+        if self.move is None:
+            return
+        self.distance = float(np.linalg.norm(parent @ self.move))
+        if not self.distance <= FARTHEST_MOVE:
+            raise ForgeError(f"The move of {self.bone} is too far.")
 
     def apply(self, path: str, values: np.ndarray, weights: np.ndarray) -> np.ndarray:
         """Change the values of the bone's rotation or translation track, one row per weight."""
@@ -158,7 +166,7 @@ class BoneChange:
             is_pure = abs(axis[along]) > 0.999
             parts.append(f"{NAMED_AXES[along] if is_pure else 'turned'} {degrees * (np.sign(axis[along]) if is_pure else 1):.3g}°")
         if self.move is not None:
-            parts.append(f"moved {np.linalg.norm(self.move) * 100:.3g} cm")
+            parts.append(f"moved {self.distance * 100:.3g} cm")
         return f"{self.bone} {' and '.join(parts)}"
 
     def as_json(self) -> dict[str, Any]:

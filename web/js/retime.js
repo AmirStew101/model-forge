@@ -1,7 +1,8 @@
 // Retiming a clip by hand: moving its beats, its end or the edges of a range, seeing it at once, and applying it.
 
 import {sendEdit} from "./api.js";
-import {followJob} from "./jobs.js";
+import {asOneStep} from "./history.js";
+import {waitForJob} from "./jobs.js";
 import {retimeReason} from "./off.js";
 import {
 	activeRetime,
@@ -138,8 +139,10 @@ export function nudgeSelected(frames, ripple) {
 	}
 	const grabbed = grab({from: state.selected});
 	if (grabbed) {
-		moveGrabbed(grabbed, frames, ripple);
-		letGo();
+		asOneStep(() => {
+			moveGrabbed(grabbed, frames, ripple);
+			letGo();
+		});
 	}
 	return true;
 }
@@ -151,12 +154,12 @@ export function discardRetime() {
 	setState({retime: null, selected: null, time, range});
 }
 
-/** Send the new timing to the server and follow its job. */
+/** Send the new timing to the server and wait until its job has ended and the page has taken in what came of it. */
 export async function applyRetime() {
 	const anchors = simplify(activeRetime().points);
 	const fields = {version: state.version, clip: state.clipName, kind: "retime", anchors};
 	const {job} = await sendEdit(state.model.id, fields);
-	await followJob(job);
+	await waitForJob(job);
 }
 
 /** Say in one line what the new timing moved, such as "Wind-up 15 to 17; first hit 18 to 20". */

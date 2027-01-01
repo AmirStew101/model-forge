@@ -2,7 +2,7 @@
 
 import {browse} from "./browse.js";
 import {setAllOff} from "./controls.js";
-import {el, setOff, setTipLead, tip} from "./dom.js";
+import {el, fillField, setOff, setTipLead, tip} from "./dom.js";
 import {OFF, TIPS} from "./tips_text.js";
 
 /** Take the spaces and quotes from around a path, as Windows copies it. */
@@ -14,7 +14,7 @@ export function cleanPath(text) {
 export const fileName = (path) => path.split(/[\\/]/).at(-1);
 
 /** The folder a path is in. */
-const folderOf = (path) => path.replace(/[\\/][^\\/]*$/, "");
+export const folderOf = (path) => path.replace(/[\\/][^\\/]*$/, "");
 
 /**
  * Build a file row, which is a control as controls.js describes them. Its answer is a path, or "" for none.
@@ -24,11 +24,13 @@ const folderOf = (path) => path.replace(/[\\/][^\\/]*$/, "");
  * the description of the button that empties the row, "path_default" or "path_clear"; without it there is none.
  * `isFound(path)` says whether something is at a path: true, false, or undefined when nobody knows, and `missing` is the
  * description of the mark for when nothing is. `placeholder` says what an empty row means.
+ * `near()` gives the folder Browse begins in while the row is empty; without it that is where something was chosen last.
  * `isUsual()` says whether emptying it would change nothing; without it that is so while the row is empty.
  */
 export function buildFileRow({
 	want = "file", ext = [], title, inside = () => null, newName = null, empty = null, isFound = () => undefined, name = "",
 	missing = "path_missing", placeholder = "None", isUsual = null,
+	near = () => "",
 }) {
 	const input = el("input", {name, autocomplete: "off", spellcheck: false, placeholder});
 	const mark = el("span", {className: "found"});
@@ -61,9 +63,12 @@ export function buildFileRow({
 		input.scrollLeft = input.scrollWidth;
 	}
 
+	/** The folder to begin in for the path the row has. */
+	const placeOf = (path) => (want === "folder" ? path : folderOf(path));
+
 	/** Show a path. */
 	function write(path) {
-		input.value = path ?? "";
+		fillField(input, path);
 		drawMark(isFound(input.value));
 		drawPath();
 	}
@@ -76,13 +81,12 @@ export function buildFileRow({
 	};
 	open.onclick = async () => {
 		const path = cleanPath(input.value);
-		const isFolder = want === "folder" || path === "";
 		const chosen = await browse({
 			title,
 			want,
 			ext,
 			inside: inside(),
-			start: isFolder ? path : folderOf(path),
+			start: path ? placeOf(path) : near(),
 			fileName: newName && (path ? fileName(path) : newName()),
 		});
 		open.focus({focusVisible: false});

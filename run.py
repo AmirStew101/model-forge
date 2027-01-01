@@ -279,6 +279,13 @@ def start_again() -> None:
     )
 
 
+def opens_maximized() -> bool:
+    """Whether the app's window is opened filling the screen, as the settings say."""
+    from backend.settings import Settings
+
+    return Settings().open_maximized()
+
+
 def write_to_log() -> Path:
     """Send everything this program prints to today's log, and drop logs older than a week."""
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -310,7 +317,7 @@ def start(forced_port: int | None, window: bool, is_app: bool, has_starter: bool
         if running is not None:
             note(f"Model Forge is already running, on port {running['port']}.")
             if window:
-                show_window(running["port"], running.get("window"))
+                show_window(running["port"], running.get("window"), opens_maximized())
             return 0
         restarted = take_restart()
         taken, remark = choose_port(forced_port)
@@ -385,7 +392,7 @@ def serve(taken: socket.socket, window: bool, is_app: bool, expects_windows: boo
         app.windows.expect()
     threading.Thread(target=watch, daemon=True).start()
     if window:
-        threading.Thread(target=open_window_when_ready, args=(port,), daemon=True).start()
+        threading.Thread(target=open_window_when_ready, args=(port, opens_maximized()), daemon=True).start()
     note(f"Started on port {port}: http://127.0.0.1:{port}{'' if is_app else ' (Ctrl+C stops it)'}")
     try:
         server.run(sockets=[taken])

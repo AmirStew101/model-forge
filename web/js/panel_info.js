@@ -1,7 +1,8 @@
 // The Info tab: plain facts of the selected clip, the props, and the files of the model.
 
-import {el, formatFrames, formatSeconds, tip} from "./dom.js";
+import {el, formatFrames, formatGeneralChecks, formatSeconds, tip} from "./dom.js";
 import {buildProps} from "./panel_props.js";
+import {describeParts} from "./parts.js";
 import {showSettings} from "./settings_dialog.js";
 import {shownClip, state, watch} from "./state.js";
 import {TIPS} from "./tips_text.js";
@@ -27,21 +28,33 @@ function clipFacts(clip) {
 	return facts;
 }
 
-/** Files of the open model as [description, value] pairs. */
+/**
+ * Files of the open model as [description, value] pairs, and, when the events file has names that match no clip, their
+ * number with the names as a third entry.
+ */
 function modelFacts({source}) {
-	return [
+	const facts = [
 		["form_glb", source.glb],
 		["form_blend", source.blend ?? "None"],
 		["form_events", source.events ?? "None"],
-		["form_checker", source.checker_config ?? "None"],
+		["form_checker", source.checker_config ?? formatGeneralChecks(state.limbs)],
 	];
+	const unmatched = state.eventsUnmatched ?? [];
+	if (unmatched.length > 0) {
+		// A description that outgrows the window does not open, so a long list is cut short.
+		facts.push(["fact_unmatched", unmatched.length, describeParts(unmatched, 20)]);
+	}
+	return facts;
 }
 
-/** Build a list out of [description, value] pairs, labeled with the descriptions' names. */
+/**
+ * Build a list out of [description, value, lead] entries, labeled with the descriptions' names. A `lead` is about this
+ * very fact: its description shows it, and opens over the value as well.
+ */
 function buildFacts(facts) {
-	const cells = facts.flatMap(([name, value]) => [
-		el("dt", {textContent: TIPS[name].name, dataset: tip(name)}),
-		el("dd", {textContent: value}),
+	const cells = facts.flatMap(([name, value, lead]) => [
+		el("dt", {textContent: TIPS[name].name, dataset: tip(name, lead)}),
+		el("dd", {textContent: value, dataset: lead ? tip(name, lead) : {}}),
 	]);
 	return el("dl", {}, ...cells);
 }
@@ -57,7 +70,7 @@ export function buildInfo(root) {
 		const clip = shownClip();
 		clipSection.replaceChildren(buildFacts(clip ? clipFacts(clip) : []));
 	});
-	watch(["model"], () => {
+	watch(["model", "limbs", "eventsUnmatched"], () => {
 		modelSection.replaceChildren(el("h2", {textContent: "Model"}), buildFacts(modelFacts(state.model)), settings);
 	});
 }

@@ -98,8 +98,10 @@ class AiEdit(ClipEdit):
         """Make the job's folder with the working file and the brief, and keep the starting file out of its reach."""
         parts = self.parts
         script, config = None, None
-        if self.record["source"]["checker_config"]:
-            script, config = parts.checker.files(self.model_id)
+        # A note on the model itself is not checked, so a config worked out for the checker would tell its AI nothing.
+        is_checked = self.clip is not None and not parts.checker.has_nothing_to_check(self.model_id, self.glb)
+        if is_checked or self.record["source"]["checker_config"]:
+            script, config = parts.checker.files(self.model_id, self.glb, self.events, own / "limits.json")
         workspace = workspace_of(parts, self.model_id)
         workspace.tidy()
         workspace.prepare(script, config, self.events)

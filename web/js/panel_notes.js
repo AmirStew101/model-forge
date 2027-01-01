@@ -2,6 +2,7 @@
 
 import {addNote, changeNote, removeNote} from "./actions.js";
 import {cancelJob} from "./ai_actions.js";
+import {askFirst} from "./ask_first.js";
 import {el, formatDate, formatFrames, isOff, setOff, tip, workText} from "./dom.js";
 import {showTab} from "./layout.js";
 import {setMenu} from "./menu.js";
@@ -25,7 +26,7 @@ import {OFF} from "./tips_text.js";
 /** Label of each note status. */
 const STATUSES = [["open", "Open"], ["in_work", "In work"], ["done", "Done"]];
 
-/** The note being edited as {id, text, frames}, or null. It outlives a new drawing of the list. */
+/** The note being edited as {id, text, frames, from}, or null; `from` is how it was. It outlives a new drawing of the list. */
 let editing = null;
 
 /** The fields a new note is written in, about a clip and about the model, set when the tabs are built. */
@@ -33,6 +34,17 @@ const noteFields = {clip: null, model: null};
 
 /** Unsaved text by model and clip, so a half-written note never moves to another clip. */
 const drafts = new Map();
+
+/**
+ * Whether a note is half-written anywhere, also on a clip or a model that is not in view: a new one with words in it, or
+ * one whose words or frames are being changed. One on a model that is gone can no longer be added and does not count.
+ */
+export function hasUnsentNote() {
+	const isThere = (key) => state.models?.some(({id}) => key.startsWith(`${id}/`)) ?? true;
+	const words = ({text, frames}) => `${frames.join()} ${text}`;
+	const isEdited = editing !== null && words(editing) !== words(editing.from);
+	return isEdited || [...drafts].some(([key, text]) => text.trim() !== "" && isThere(key));
+}
 
 /** The clip that notes in a tab are about, or null for the model itself, which is also meant when there is no clip. */
 const subject = (onModel) => (onModel ? null : state.clipName);
@@ -336,22 +348,19 @@ function buildCard(note, redraw) {
 
 	/** Turn the card into the form that edits the note. */
 	function startEditing() {
-		editing = {id: note.id, text: note.text, frames: [first, note.frame_end]};
+		const frames = [first, note.frame_end];
+		editing = {id: note.id, text: note.text, frames, from: {text: note.text, frames}};
 		redraw();
 	}
 
 	edit.onclick = startEditing;
-	setMenu(root, () => noteMenu(note, startEditing, () => remove.click()));
-	remove.onclick = () => {
-		// A note cannot be brought back, so the first press only asks.
-		if (remove.classList.contains("confirm")) {
-			guarded(() => removeNote(note.id));
-			return;
-		}
-		remove.classList.add("confirm");
-		remove.textContent = "Confirm delete";
-		remove.dataset.tip = "note_delete_confirm";
-	};
+	// A note cannot be brought back.
+	const askDelete = askFirst(remove, {
+		question: "Confirm delete",
+		tipName: "note_delete_confirm",
+		run: () => guarded(() => removeNote(note.id)),
+	});
+	setMenu(root, () => noteMenu(note, startEditing, askDelete));
 	return {root, drawAi: ai.draw};
 }
 
@@ -379,7 +388,7 @@ export function buildNoteList(root, onModel) {
 	root.append(buildForm(onModel), list);
 	watch(["clipName", "notes"], drawList);
 	// Only the AI's part changes with the jobs, so a press on another button is never lost to a new drawing.
-	watch(["jobs", "pending", "setup"], () => cards.forEach((card) => card.drawAi()));
+	watch(["jobs", "pending", "applying", "setup"], () => cards.forEach((card) => card.drawAi()));
 	watch(["range"], () => {
 		const button = list.querySelector("[data-use-range]");
 		if (button) {

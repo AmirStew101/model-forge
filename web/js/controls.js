@@ -3,7 +3,7 @@
 // A control is {root, read, write, listen, setOff}: its element, its answer, a way to show another answer, a function
 // that gets a callback for when the user has changed it, and one that turns it off with a reason or on with null.
 
-import {el, setOff, tip} from "./dom.js";
+import {el, fillField, setOff, tip} from "./dom.js";
 import {TIPS} from "./tips_text.js";
 
 /** How long "Saved" stays beside a setting, in milliseconds. */
@@ -26,9 +26,7 @@ export function buildText({placeholder = "", isCommand = false} = {}) {
 	return {
 		root,
 		read: () => root.value.trim(),
-		write: (value) => {
-			root.value = value ?? "";
-		},
+		write: (value) => fillField(root, value),
 		listen: (changed) => {
 			root.onchange = changed;
 		},
@@ -72,7 +70,7 @@ export function buildNumber({min, max, step, unit = "", hasSlider = false, place
 
 	/** Show a number, or nothing for null. */
 	function write(value) {
-		input.value = value ?? "";
+		fillField(input, value);
 		if (slider) {
 			slider.value = value ?? min;
 		}

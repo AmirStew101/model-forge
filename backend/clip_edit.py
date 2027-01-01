@@ -34,6 +34,8 @@ class ClipEdit:
     kind = ""
     title = ""
     label = ""
+    # Whether making it starts Blender.
+    needs_blender = True
     job_details: dict[str, Any] = {}
 
     def __init__(self, parts: Parts, model_id: str, clip: str | None) -> None:
@@ -75,6 +77,13 @@ class ClipEdit:
 
         The files are `model.glb`, `model.blend` and, when the version has one, `events.json`; a `report.md` is kept
         too. The record holds at least `note`, `put_back` and `remarks`.
+        """
+        raise NotImplementedError
+
+    def deliver(self, own: Path) -> list[str]:
+        """Write the result's `model.glb` and `events.json` without Blender and return the remarks. Only an edit by hand can.
+
+        A fix is tried out with this before it is offered, so what it was measured on is what the edit then makes.
         """
         raise NotImplementedError
 

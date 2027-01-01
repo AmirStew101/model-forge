@@ -147,6 +147,35 @@ export class CameraRig {
 		this.camera.updateProjectionMatrix();
 	}
 
+	/**
+	 * Move the free camera along with what it looks at, by just so much that these places come into the picture. `size` is
+	 * {width, height} and `room` what has to stay free inside it at each side, both in pixels. A player's camera stays.
+	 */
+	reveal(places, {width, height}, {left, right, top, bottom}) {
+		if (this.mode !== "free" || places.length === 0) {
+			return;
+		}
+		const spots = places.map((place) => {
+			const spot = place.clone().project(this.camera);
+			return {x: ((spot.x + 1) / 2) * width, y: ((1 - spot.y) / 2) * height};
+		});
+		const shortfall = (values, low, high) => (
+			Math.min(...values) < low ? Math.min(...values) - low : Math.max(0, Math.max(...values) - high)
+		);
+		const aside = shortfall(spots.map(({x}) => x), left, width - right);
+		const along = shortfall(spots.map(({y}) => y), top, height - bottom);
+		if (aside === 0 && along === 0) {
+			return;
+		}
+		const distance = this.camera.position.distanceTo(places[0]);
+		const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * distance) / height;
+		const way = new THREE.Vector3(aside * perPixel, -along * perPixel, 0).applyQuaternion(this.camera.quaternion);
+		this.camera.position.add(way);
+		this.controls.target.add(way);
+		this.moved = true;
+		this.controls.update();
+	}
+
 	/** Run `draw` with the camera moved by `travel`, so its own place stays the one beside a model that never left. */
 	drawFrom(travel, draw) {
 		this.camera.position.add(travel);

@@ -14,7 +14,7 @@ from typing import Any
 from backend.common import LOGS, ROOT, WORKSPACE, ForgeError
 from backend.instance import choose_port, find_running
 from backend.privacy import ai_folder_problem
-from backend.settings import Settings
+from backend.settings import DEFAULTS, TOOLS, Settings
 from engine.find_blender import TESTED, ask_version
 
 LOWEST_PYTHON = (3, 11)
@@ -102,13 +102,22 @@ def check_blender(settings: Settings) -> dict[str, Any]:
 
 
 def check_tools(settings: Settings) -> dict[str, Any]:
-    """The animation checker and the audit's scripts, which come with the app."""
-    values = settings.all()
-    for name, file in (("checker_dir", "check_anims.py"), ("modeling_scripts_dir", "audit_mesh.py")):
-        if not (Path(values[name]) / file).is_file():
-            fix = setting_fix(name, "Set it back to its default to use the one that comes with the app.")
-            return result("tools", "Checker and audit scripts", "missing", f"There is no {file} in {values[name]}.", fix)
-    return result("tools", "Checker and audit scripts", "ok", "Both are there.")
+    """The animation checker and the audit's scripts: whether those from the settings are used, or the app's own."""
+    title, used = "Checker and audit scripts", []
+    for name, (tool, file) in TOOLS.items():
+        own, given = Path(DEFAULTS[name]), Path(settings.all()[name])
+        try:
+            folder = settings.tool_folder(name)
+        except ForgeError as error:
+            fix = setting_fix(name, "Get a fresh copy of the app and put its tools folder back from it, or choose a folder that has this tool.")
+            return result("tools", title, "missing", error.message, fix)
+        if folder != own:
+            used.append(f"{tool}: from the folder in the settings, {folder}.")
+        elif given != own:
+            used.append(f"{tool}: the app's own, because there is no {file} in the folder from the settings, {given}.")
+        else:
+            used.append(f"{tool}: the app's own.")
+    return result("tools", title, "ok", " ".join(used))
 
 
 def check_folders(_settings: Settings) -> dict[str, Any]:

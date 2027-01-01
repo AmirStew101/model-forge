@@ -43,19 +43,30 @@ export const state = {
 	 * `points` is its time map and `dragged` holds the old frames that were moved by hand. Read it with activeRetime.
 	 */
 	retime: null,
-	/** Names of the selected parts, as the GLB has them; the one selected last comes last. */
+	/** Names of the selected parts, as the GLB has them, in the order they were selected. */
 	parts: [],
 	/** Whether the selection means the whole clip rather than the frame showing. A marked range goes before both. */
 	wholeClip: false,
 	/** Whether the Faults tab shows only faults that name a selected part. */
 	faultFilter: false,
+	/** Id of the fault that is picked in the clip in view, or null. Read the fault with pickedFault. */
+	faultId: null,
+	/** Whether the picked fault is drawn on the model. It goes on by itself when one is picked. */
+	faultView: false,
 	/** The tab open on the left: "clips" or "parts". */
 	leftTab: "clips",
 	/** Bones by kind of clip, as the events file has them, or null. */
 	boneSets: null,
+	/** Arms, hands, legs and feet of the version in view as [{title, bones}], found by the bones' names, or null. */
+	limbParts: null,
+	/** How many limbs the version in view has, as {arms, legs, legs_checked, knees_checked}, or null while it is unknown. */
+	limbs: null,
+	/** Names in the version's events file that match no clip, or null. */
+	eventsUnmatched: null,
 	/**
-	 * What the model in view is made of, or null until it is loaded: {bones, keyed, scale}. `bones` lists {name, parent}
-	 * from the root down, `keyed` has the bones each clip moves by clip name, and `scale` is the meters in one unit.
+	 * What the model in view is made of, or null until it is loaded: {bones, keyed, scale, mirrored}. `bones` lists
+	 * {name, parent} from the root down, `keyed` has the bones each clip moves by clip name, `scale` is the meters in one
+	 * unit, and `mirrored` whether the bones are turned inside out.
 	 */
 	rig: null,
 	/** Name of the mesh colored in the view from the Model tab, or null. */
@@ -80,11 +91,23 @@ export const state = {
 	 * `changes` has {rotation?, translation?} by bone, and `span` the frames. Read it with activePose.
 	 */
 	pose: null,
+	/**
+	 * Id of the model an edit by hand is being applied to, from the press on Apply until its result is there or it has
+	 * failed, or null. The edit is held for as long.
+	 */
+	applying: null,
 	/** What the app needs on this PC, as GET /api/setup gives it, or null while it is unknown. */
 	setup: null,
 	/** The model's props, and how each is shown by id, where that is not "auto". */
 	props: [],
 	propModes: {},
+	/**
+	 * The prop being placed by hand as {id, from}, or null. `from` is the matrix it had when placing started. Ask isPlacing,
+	 * which also knows when it cannot be.
+	 */
+	placing: null,
+	/** What the handle does to it: "move" or "turn". */
+	placeMode: "move",
 	/** Why the props could not be read, or null. */
 	propsProblem: null,
 	/**
@@ -92,6 +115,8 @@ export const state = {
 	 * "restarting", "reload", "lost", or "old" for an app that cannot restart itself. update.js sets it.
 	 */
 	update: null,
+	/** Whether Refresh was asked for and waits for unfinished work. */
+	reloadHeld: false,
 	/** Old frame of the beat or point the arrow keys move, or null. */
 	selected: null,
 	camera: "free",
@@ -176,9 +201,15 @@ export function shownClip() {
 	return ownClip() ?? otherClip();
 }
 
-/** Name of the selected clip in the version in view, which a new timing belongs to. */
+/** What tells one file of a version from another that took its number: when it was made, and its fingerprint. */
+export function versionIdentity(model, number) {
+	const entry = model?.versions?.find((version) => version.n === number);
+	return entry ? `${entry.created} ${entry.sha256}` : "";
+}
+
+/** Name of the selected clip in the version in view, which an unapplied edit belongs to. */
 export function clipKey() {
-	return `${state.model?.id}/${state.version}/${state.clipName}`;
+	return `${state.model?.id}/${state.version}/${versionIdentity(state.model, state.version)}/${state.clipName}`;
 }
 
 /** The new timing of the selected clip, or null. One made for another clip or version never counts. */
@@ -225,10 +256,19 @@ export function clipFaults() {
 	return state.faults?.clips[state.clipName] ?? [];
 }
 
-/** Whether a fault's text names one of the selected parts. */
+/** The picked fault of the selected clip, be it open, ignored or allowed by the config, or null. */
+export function pickedFault() {
+	if (state.faultId === null || state.faults === null) {
+		return null;
+	}
+	const {clips, ignored = {}, accepted} = state.faults;
+	const faults = [clips, ignored, accepted].flatMap((group) => group[state.clipName] ?? []);
+	return faults.find((fault) => fault.id === state.faultId) ?? null;
+}
+
+/** Whether a fault is about one of the selected parts. */
 export function namesPart(fault) {
-	// A name counts only as a whole, so that "hand" does not find "forehand" or "hand.L".
-	return state.parts.some((name) => fault.text.split(/[^\w.]+/).some((word) => word.replace(/\.$/, "") === name));
+	return (fault.parts ?? []).some((name) => state.parts.includes(name));
 }
 
 /** Whether a note still asks for something. */
@@ -269,9 +309,14 @@ export function modelJob() {
 	return state.jobs.find((job) => ["ai", "edit"].includes(job.kind) && job.model === state.model?.id && isActive(job));
 }
 
+/** Whether an edit by hand is on its way for the open model. */
+export function isApplying() {
+	return state.applying !== null && state.applying === state.model?.id;
+}
+
 /** Whether the open model is held: a job is changing it, or a result waits for a decision. */
 export function isHeld() {
-	return modelJob() !== undefined || state.pending !== null;
+	return isApplying() || modelJob() !== undefined || state.pending !== null;
 }
 
 /** Clips whose motion differs from the other version. A different number of shape keys alone moves nothing. */

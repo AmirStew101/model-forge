@@ -66,6 +66,20 @@ export function formatFrames(first, last) {
 	return start === end ? start : `${start}–${end}`;
 }
 
+/** Write what a model without a checker config is checked for. `limbs` has `legs_checked` and `knees_checked`, or is null. */
+export function formatGeneralChecks(limbs) {
+	const legs = limbs?.legs_checked ?? 0;
+	const joints = (limbs?.knees_checked ?? 0) > 0 ? "feet and knees" : "feet";
+	const covered = legs > 0 ? `, and the ${joints} of ${legs} ${legs === 1 ? "leg" : "legs"}` : "";
+	return `General checks: sudden jumps${covered}`;
+}
+
+/** Show a value the app has in a field. Until the person changes it, Refresh does not count the field as unsaved. */
+export function fillField(input, value) {
+	input.value = value ?? "";
+	input.defaultValue = input.value;
+}
+
 /** Write how long a running job has taken, such as "1:05". */
 export function jobTime(job) {
 	const whole = Math.max(0, Math.floor((Date.now() - Date.parse(job.started)) / 1000));

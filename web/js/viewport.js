@@ -4,19 +4,24 @@ import * as THREE from "three";
 import {glbUrl} from "./api.js";
 import {balanceOf} from "./balance.js";
 import {CameraRig} from "./cameras.js";
-import {el, setPressed, tip, versionName} from "./dom.js";
+import {el, setOff, setPressed, tip, versionName} from "./dom.js";
+import {beginStep, endStep} from "./history.js";
 import {setMenu} from "./menu.js";
-import {VIEW_SWITCHES, viewMenu} from "./menus.js";
+import {poseMenu, propMenu, VIEW_SWITCHES, viewMenu} from "./menus.js";
 import {loadModelView} from "./model_view.js";
+import {switchReason} from "./off.js";
 import {selectParts, togglePart} from "./parts.js";
-import {pickBone} from "./picker.js";
-import {activeBone, changePosed, enterSpan, isPosing, snapshot} from "./pose.js";
-import {PoseHandle, placeOf} from "./pose_handle.js";
+import {pickThing} from "./picker.js";
+import {dragPlaced, endDrag, isPlacing, positionOf, readRows, turnOf} from "./place.js";
+import {buildPlacePanel} from "./place_panel.js";
+import {activeBone, changePosed, enterSpan, isPosing, setPlaces, snapshot, turnReason} from "./pose.js";
+import {PoseHandle, PROP_NAMES} from "./pose_handle.js";
 import {buildPosePanel} from "./pose_panel.js";
 import {poseWeight} from "./pose_rule.js";
+import {placeIn, placeOf} from "./pose_unit.js";
 import {copyProp} from "./prop_models.js";
-import {visibleProps} from "./props.js";
-import {activePose, setState, showError, state, toSourceFrame, versionEntry, watch} from "./state.js";
+import {placedProp, visibleProps} from "./props.js";
+import {activePose, pickedFault, setState, showError, state, toSourceFrame, versionEntry, watch} from "./state.js";
 import {TIPS} from "./tips_text.js";
 
 /** The cameras; the description of each is named camera_<name>. */
@@ -34,6 +39,9 @@ const HANDLE_RADIUS = 110;
 /** How near a click has to be to a bone's line to pick it while the skeleton shows, in pixels. */
 const LINE_REACH = 7;
 
+/** Room kept free between the marks of a picked fault and the edges of the picture, in pixels. The buttons are at the top. */
+const FAULT_ROOM = {left: 150, right: 250, top: 90, bottom: 30};
+
 /** Way of the cameras while they do not follow the model. */
 const NO_TRAVEL = new THREE.Vector3();
 
@@ -49,9 +57,10 @@ let rig = null;
 let canvasFrame = null;
 let panes = [];
 
-/** The handle for posing by hand, and what puts its panel in a free place; set by buildViewport. */
+/** The handle for posing and placing by hand, and what puts the panel of each in a free place; set by buildViewport. */
 let handle = null;
-let settlePanel = null;
+let settlePose = null;
+let settlePlace = null;
 
 /** Whether the picture is out of date. Nothing is drawn while it is not. */
 let dirty = true;
@@ -98,6 +107,8 @@ function poseViews() {
 		const clock = state.time * state.fps;
 		const own = entry.n === state.version;
 		const frame = own ? toSourceFrame(clock) : clock;
+		// The marks of a fault are made from how the model stands on other frames, so they come before the one that shows.
+		view.faultMarks.prepare(own && state.faultView ? pickedFault() : null, (at) => view.setTime(at / state.fps));
 		if (own && pose) {
 			view.setTime(frame / state.fps, pose.changes, poseWeight(pose.span, frame));
 		}
@@ -106,10 +117,33 @@ function poseViews() {
 		}
 		const balance = state.balance ? balanceOf(entry.n) : null;
 		view.balance.show(balance?.ran ? balance : null, frame);
+		view.faultMarks.show(frame);
 		view.showProps(visibleProps(toSourceFrame(clock)), (prop) => copyProp(prop, poseViews));
 	}
 	placeHandle();
 	invalidate();
+}
+
+/** Color the selected parts of every loaded version, or on the one in view those at fault while the fault view is on. */
+function colorParts() {
+	const fault = state.faultView ? pickedFault() : null;
+	for (const view of readyViews()) {
+		const atFault = view === ownView() && fault?.parts?.length > 0 ? fault.parts : null;
+		view.setParts(state.parts, state.tintMesh, atFault);
+	}
+	invalidate();
+}
+
+/** Bring the marks of a fault that was just picked into the picture, clear of the buttons over it. */
+function revealFault() {
+	const view = state.faultId === null ? undefined : ownView();
+	if (view) {
+		const travel = cameraTravel(view);
+		const size = {width: canvasFrame.clientWidth / shownVersions().length, height: canvasFrame.clientHeight};
+		// A gauge on a small part has its size only once it was fitted to the picture.
+		rig.drawFrom(travel, (camera) => view.faultMarks.fit(camera, size.height));
+		rig.reveal(view.faultMarks.places().map((place) => place.sub(travel)), size, FAULT_ROOM);
+	}
 }
 
 /** The loaded model of the version in view, or undefined. */
@@ -130,14 +164,43 @@ function clearOf(position) {
 	};
 }
 
-/** Put the handle on the bone being posed, or take it away. */
+/** Where parts of the version in view stand now, as {name: place}. */
+function placesOf(names) {
+	const view = ownView();
+	return Object.fromEntries(names.map((name) => [name, placeOf(view.bones.get(name), NO_TRAVEL)]));
+}
+
+/** Where the bone being posed stands in a view, or null while none is posed or it cannot be turned. */
+function posedPlace(view) {
+	const isOff = state.poseMode === "turn" && turnReason() !== null;
+	const bone = isPosing() && !isOff ? view.bones.get(activeBone()) : undefined;
+	return bone ? placeOf(bone, cameraTravel(view)) : null;
+}
+
+/** Where the prop being placed stands in a view, or null while it cannot be seen there. */
+function propPlace(view) {
+	const {bone, matrix} = placedProp();
+	const holder = view.root.visible ? view.bones.get(bone) : undefined;
+	const rows = readRows(matrix);
+	return holder ? placeIn(holder, positionOf(rows), turnOf(rows), cameraTravel(view)) : null;
+}
+
+/** Put the handle on the prop being placed or the bone being posed, or take it away. */
 function placeHandle() {
 	const view = ownView();
-	const bone = view && isPosing() ? view.bones.get(activeBone()) : undefined;
-	const place = bone ? placeOf(bone, cameraTravel(view)) : null;
-	handle.show(place, state.poseMode);
+	const isProp = isPlacing();
+	let place = null;
+	if (view) {
+		place = isProp ? propPlace(view) : posedPlace(view);
+	}
+	if (isProp) {
+		handle.show(place, state.placeMode, PROP_NAMES);
+	}
+	else {
+		handle.show(place, state.poseMode);
+	}
 	if (place && !handle.isDragged() && !state.playing) {
-		settlePanel(clearOf(place.position));
+		(isProp ? settlePlace : settlePose)(clearOf(place.position));
 	}
 	invalidate();
 }
@@ -171,7 +234,7 @@ async function load(address) {
 	const {view} = entry;
 	view.skeleton.visible = state.skeleton;
 	view.setLook(state.page);
-	view.setParts(state.parts, state.tintMesh);
+	colorParts();
 	view.surface.show(state);
 	view.setClip(state.clipName);
 	poseViews();
@@ -268,7 +331,10 @@ export function drawViewport() {
 		if (view) {
 			renderer.setViewport(index * paneWidth, 0, paneWidth, height);
 			renderer.setScissor(index * paneWidth, 0, paneWidth, height);
-			rig.drawFrom(cameraTravel(view), (camera) => renderer.render(view.scene, camera));
+			rig.drawFrom(cameraTravel(view), (camera) => {
+				view.faultMarks.fit(camera, height);
+				renderer.render(view.scene, camera);
+			});
 			if (entry.n === state.version && handle.shown) {
 				// The handle's own scene stands where the camera thinks it is, so the camera does not travel for it.
 				renderer.clearDepth();
@@ -295,10 +361,13 @@ function buildViewButtons() {
 	/** Mark the camera in use and which of the switches are on. */
 	function drawButtons() {
 		cameras.forEach((button, index) => setPressed(button, CAMERAS[index] === state.camera));
-		switches.forEach((button, index) => setPressed(button, state[VIEW_SWITCHES[index]]));
+		switches.forEach((button, index) => {
+			setPressed(button, state[VIEW_SWITCHES[index]]);
+			setOff(button, switchReason(VIEW_SWITCHES[index]));
+		});
 	}
 
-	watch(["camera", ...VIEW_SWITCHES], drawButtons);
+	watch(["camera", "faultId", "faults", ...VIEW_SWITCHES], drawButtons);
 	drawButtons();
 	return el(
 		"div",
@@ -361,25 +430,30 @@ function describeMarks() {
 	watch(["time", "clipName", "version", "balance", "camera"], hide);
 }
 
-/** Find the name of the part under the pointer: a bone's line while the skeleton shows, or else the skin's bone. */
-function partUnder(event) {
+/**
+ * Find what is under the pointer as {part, prop}: the name of a part, which is a bone's line while the skeleton shows or else
+ * the skin's bone, and with `withProps` a prop in front of it. Each is null when there is none.
+ */
+function thingUnder(event, withProps = false) {
 	const pane = paneUnder(event);
 	const view = loaded.get(shownVersions()[pane.index]?.address)?.view;
 	if (!view?.root.visible) {
-		return null;
+		return {part: null, prop: null};
 	}
 	let part = null;
+	let prop = null;
 	rig.drawFrom(cameraTravel(view), (camera) => {
 		if (state.skeleton) {
 			part = view.boneNear(new THREE.Vector3(pane.x, pane.y, 0), LINE_REACH, pictureOf(camera, pane));
 		}
 		if (part === null) {
-			const number = pickBone(renderer, view.scene, camera, pane);
-			part = number === null ? null : view.boneByNumber(number);
+			const found = pickThing(renderer, view.scene, camera, pane, withProps ? view.props : undefined);
+			part = found.bone === undefined ? null : view.boneByNumber(found.bone);
+			prop = state.props.find(({id}) => id === found.prop) ?? null;
 		}
 	});
 	invalidate();
-	return part;
+	return {part, prop};
 }
 
 /** Let clicks select parts, and give the view its menu. Neither happens when the button was used to move the camera. */
@@ -395,7 +469,7 @@ function listenForClicks() {
 		if (wasDrag(event) || pressed.onHandle) {
 			return;
 		}
-		const part = partUnder(event);
+		const {part} = thingUnder(event);
 		if (part === null) {
 			// A miss while adding parts should not lose those already chosen.
 			if (!event.ctrlKey) {
@@ -409,16 +483,26 @@ function listenForClicks() {
 			selectParts([part]);
 		}
 	});
-	setMenu(canvasFrame, (event) => (wasDrag(event) ? null : viewMenu(() => rig.reset(), partUnder(event))));
+	setMenu(canvasFrame, (event) => {
+		if (wasDrag(event)) {
+			return null;
+		}
+		// The handle stands for what it turns, also where its rings reach past it.
+		const held = isPlacing() ? {part: null, prop: placedProp()} : {part: activeBone(), prop: null};
+		const {part, prop} = pressed.onHandle ? held : thingUnder(event, true);
+		const reset = () => rig.reset();
+		return prop ? propMenu(prop, reset) : viewMenu(reset, part);
+	});
 }
 
-/** Build the handle for posing, with the label that names the ring or arrow under the pointer. */
+/** Build the handle for posing and placing, with the label that names the ring or arrow under the pointer. */
 function buildHandle() {
 	const label = el("span", {className: "handle-label", hidden: true});
 	canvasFrame.append(label);
 
-	/** Everything the pose held when the drag began. */
+	/** Everything the pose held when the drag began, or the matrix of the prop being placed. */
 	let from = null;
+	let isProp = false;
 
 	/** Place of the pointer in the picture of the version in view, which is the last one. */
 	function toPane(event) {
@@ -432,13 +516,23 @@ function buildHandle() {
 	return new PoseHandle(rig.camera, renderer.domElement, toPane, {
 		start: () => {
 			rig.controls.enabled = false;
+			beginStep();
 			setState({playing: false});
+			isProp = isPlacing();
+			if (isProp) {
+				from = placedProp().matrix;
+				return;
+			}
 			enterSpan();
 			from = snapshot();
 		},
-		change: (change) => changePosed(from, change),
+		change: (change) => (isProp ? dragPlaced : changePosed)(from, change),
 		end: () => {
 			rig.controls.enabled = true;
+			if (isProp) {
+				endDrag(from);
+			}
+			endStep();
 			placeHandle();
 		},
 		hover: (name, event) => {
@@ -481,10 +575,17 @@ export function buildViewport(root) {
 		return {label, note, root: el("div", {className: "pane", hidden: true}, label, note)};
 	});
 	const posePanel = el("div", {className: "pose-panel", hidden: true});
+	const placePanel = el("div", {className: "pose-panel place-panel", hidden: true});
 	const overlays = el("div", {className: "panes"}, ...panes.map((pane) => pane.root));
-	root.append(canvasFrame, overlays, buildViewButtons(), posePanel);
+	root.append(canvasFrame, overlays, posePanel, placePanel);
+	// Under them is what the app has to say, see topbar.js.
+	root.querySelector(".view-top").prepend(buildViewButtons());
+	setMenu(posePanel, poseMenu);
+	setMenu(placePanel, () => propMenu(placedProp()));
+	setPlaces(placesOf);
 	handle = buildHandle();
-	settlePanel = buildPosePanel(posePanel);
+	settlePose = buildPosePanel(posePanel);
+	settlePlace = buildPlacePanel(placePanel);
 	describeMarks();
 
 	watch(["model", "version", "compare", "otherVersion"], syncVersions);
@@ -493,20 +594,22 @@ export function buildViewport(root) {
 		poseViews();
 		drawPanes();
 	});
-	watch(["time", "retime", "pose", "propModes", "balance", "physics"], poseViews);
+	watch(["time", "retime", "pose", "propModes", "placing", "balance", "physics"], poseViews);
 	watch(["clay", "wireframe"], () => {
 		readyViews().forEach((view) => view.surface.show(state));
 		invalidate();
 	});
 	watch(["props"], () => {
-		readyViews().forEach((view) => view.dropProps());
+		readyViews().forEach((view) => view.followProps(state.props));
 		poseViews();
 	});
-	watch(["parts", "tintMesh"], () => {
-		readyViews().forEach((view) => view.setParts(state.parts, state.tintMesh));
+	watch(["parts", "tintMesh", "faultId", "faultView", "faults"], () => {
+		colorParts();
 		placeHandle();
 	});
-	watch(["posing", "poseMode", "jobs", "pending", "rig", "follow"], placeHandle);
+	watch(["faultId", "faultView", "faults"], poseViews);
+	watch(["faultId"], revealFault);
+	watch(["posing", "poseMode", "placeMode", "jobs", "pending", "applying", "rig", "follow"], placeHandle);
 	watch(["skeleton"], () => {
 		for (const view of readyViews()) {
 			view.skeleton.visible = state.skeleton;

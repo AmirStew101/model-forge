@@ -2,8 +2,8 @@
 
 import {changeModel} from "./actions.js";
 import {buildNumber, buildSetting, buildText} from "./controls.js";
-import {el} from "./dom.js";
-import {buildFileRow} from "./file_row.js";
+import {el, formatGeneralChecks} from "./dom.js";
+import {buildFileRow, folderOf} from "./file_row.js";
 import {buildLimits} from "./limits.js";
 import {saveModelChoices} from "./settings.js";
 import {buildTestPoses} from "./settings_poses.js";
@@ -23,12 +23,24 @@ const FILES = [
 /** Build the row of one of the model's files. The one it came from can only be looked at. */
 function buildFile([name, tipName, ext, title]) {
 	const isFound = () => state.model.source.found?.[name];
-	const row = buildFileRow({ext, title, isFound, empty: name === "glb" ? null : "path_clear"});
+	const near = () => folderOf(state.model.source.glb);
+	const row = buildFileRow({ext, title, isFound, near, empty: name === "glb" ? null : "path_clear"});
+	const line = name === "checker_config" ? el("p", {className: "hint"}) : null;
+
+	/** Say under an empty checker config row what is checked without one. */
+	function describe() {
+		if (line) {
+			line.textContent = state.model.source.checker_config ? "" : formatGeneralChecks(state.limbs);
+		}
+	}
+
+	describe();
 	const setting = buildSetting(tipName, row, state.model.source[name], async (path) => {
 		await changeModel({[name]: path});
+		describe();
 		// The server may write the path another way.
 		return state.model.source[name] ?? "";
-	});
+	}, line);
 	if (name === "glb") {
 		row.setOff(OFF.model_file_stays);
 	}

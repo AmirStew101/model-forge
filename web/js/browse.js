@@ -7,6 +7,14 @@ import {OFF} from "./tips_text.js";
 /** The folder something was chosen in last, where the next choice without a place of its own begins. */
 let lastFolder = "";
 
+/** What leaves the open window without a choice, or null while none is open. */
+let leave = null;
+
+/** Close the window, if it is open, as Cancel does. */
+export function cancelBrowse() {
+	leave?.();
+}
+
 /** Put the folders whose names begin with a dot, which programs keep for themselves, after the others. */
 function sortFolders(names) {
 	const isOwn = (name) => name.startsWith(".");
@@ -76,6 +84,7 @@ export function browse({title, want, ext = [], inside = null, start = "", fileNa
 				lastFolder = place.path;
 			}
 			document.removeEventListener("keydown", onKey, true);
+			leave = null;
 			below.inert = false;
 			layer.remove();
 			resolve(answer);
@@ -189,7 +198,8 @@ export function browse({title, want, ext = [], inside = null, start = "", fileNa
 			}
 		}
 
-		cancel.onclick = () => finish(null);
+		leave = () => finish(null);
+		cancel.onclick = leave;
 		choose.onclick = answer;
 		up.onclick = () => load(place.parent);
 		drives.onchange = () => load(drives.value);

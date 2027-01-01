@@ -2,7 +2,7 @@
 
 import {getSettings} from "./api.js";
 import {buildVersionLine} from "./app_version.js";
-import {buildDialogHead, openDialog} from "./dialogs.js";
+import {buildDialogHead, openDialog, setDialogModel} from "./dialogs.js";
 import {el, isOff, setOff, tip} from "./dom.js";
 import {buildAi, buildPrograms} from "./settings_app.js";
 import {buildGame} from "./settings_game.js";
@@ -45,6 +45,7 @@ export async function showSettings(name = state.page.settingsTab) {
 	/** Show a tab. */
 	function show(tab) {
 		setPage({settingsTab: tab.name});
+		setDialogModel(tab.ofModel ? state.model.id : null);
 		const title = el("h3", {textContent: tab.label});
 		if (tab.ofModel) {
 			title.append(el("span", {className: "dim", textContent: ` ${state.model.name}`}));

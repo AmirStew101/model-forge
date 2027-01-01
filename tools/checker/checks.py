@@ -10,6 +10,8 @@ import glbread
 from character import runs
 
 UP = np.array([0.0, 1.0, 0.0])
+# About how many points of a sliding foot's way are kept.
+PATH_POINTS = 60
 
 
 def legs_keyed(clip):
@@ -18,14 +20,18 @@ def legs_keyed(clip):
 
 
 def limit_text(lo, hi):
-    """A limit range as words."""
+    """A limit range as words; either end may be open."""
+    if lo is None and hi is None:
+        return "none"
     if hi is None:
         return ">= %g" % lo
+    if lo is None:
+        return "<= %g" % hi
     return "%g..%g" % (lo, hi)
 
 
-def check_range(clip, check, label, values, lo, hi, tolerance, scale, unit="°"):
-    """Fault when any sample leaves lo..hi by more than the tolerance; report the worst sample."""
+def check_range(clip, check, label, values, lo, hi, tolerance, scale, unit="°", parts=None):
+    """Fault when any sample leaves lo..hi by more than the tolerance; report the worst sample. parts: the bones at fault."""
     under = np.zeros_like(values) if lo is None else lo - values
     over = np.zeros_like(values) if hi is None else values - hi
     excess = np.maximum(under, over)
@@ -37,7 +43,7 @@ def check_range(clip, check, label, values, lo, hi, tolerance, scale, unit="°")
     text = "%s %.4g%s at f%g (limit %s; out f%g-%g)" % (
         label, values[worst], unit, clip.frames[worst], limit_text(lo, hi), first, last)
     clip.fault(check, 1 + excess[worst] / scale, text, clip.frames[worst], values[worst], limit_text(lo, hi),
-               (first, last))
+               (first, last), parts, (clip.frames, values))
 
 
 # 1. Joint limits ---------------------------------------------------------------------------------
@@ -88,7 +94,7 @@ def joint_limits(clip):
 
 def bone_slides(clip, arm):
     """Arm and finger bones turn but never move against their parent."""
-    names = [arm.bones["fore"], arm.bones["hand"]] + list(arm.bones["thumb"])
+    names = [arm.bones["fore"], arm.bones["hand"]] + list(arm.bones.get("thumb") or [])
     names += [bone for chain in arm.bones["fingers"].values() for bone in chain]
     index = [clip.character.bone_index(name) for name in names]
     offset = np.linalg.norm(clip.t[:, index] - clip.character.glb.rest_t[index], axis=2) * 1000
@@ -99,7 +105,7 @@ def bone_slides(clip, arm):
             names[worst[1]], offset[worst], clip.frames[worst[0]], limit)
         over = np.flatnonzero(offset[:, worst[1]] > limit)
         clip.fault("limit", 1 + offset[worst] / 5, text, clip.frames[worst[0]], offset[worst], str(limit),
-                   (clip.frames[over[0]], clip.frames[over[-1]]))
+                   (clip.frames[over[0]], clip.frames[over[-1]]), [names[worst[1]]], (clip.frames, offset[:, worst[1]]))
 
 
 def other_limits(clip):
@@ -114,7 +120,7 @@ def other_limits(clip):
             clip.numbers.setdefault("turn_from_rest", {})[bone] = round(float(turned.max()), 2)
             if group["from_rest_max_deg"] is not None:
                 check_range(clip, "limit", "turn of " + bone, turned, None, group["from_rest_max_deg"],
-                            character.config["tolerance"]["angle_deg"], 10.0)
+                            character.config["tolerance"]["angle_deg"], 10.0, parts=[bone])
 
 
 # 2. Hinge direction ------------------------------------------------------------------------------
@@ -137,7 +143,7 @@ def hinges(clip):
         signed = np.degrees(np.arctan2((np.cross(thigh, shin) * hinge).sum(axis=1), (thigh * shin).sum(axis=1)))
         bend = np.degrees(np.arccos(np.clip((thigh * shin).sum(axis=1), -1, 1)))
         check_range(clip, "hinge", "bend of " + leg["knee"], signed, rules["bend"][0], rules["bend"][1],
-                    config["tolerance"]["angle_deg"], 10.0)
+                    config["tolerance"]["angle_deg"], 10.0, parts=[leg["knee"]])
         side = skeleton.turn(leg["ankle"], clip.world) @ (skeleton.turn(leg["ankle"]).T @ axis)
         side = side - shin * (side * shin).sum(axis=1)[:, None]
         projection = np.linalg.norm(side, axis=1)
@@ -161,7 +167,8 @@ def hinges(clip):
                 text += ", %.1f° between knee and toe seen from above" % floor.max()
             over = np.flatnonzero(off > rules["off_foot_max_deg"] + config["tolerance"]["angle_deg"])
             clip.fault("hinge", 1 + (off[worst] - rules["off_foot_max_deg"]) / 10, text, clip.frames[worst],
-                       off[worst], str(rules["off_foot_max_deg"]), (clip.frames[over[0]], clip.frames[over[-1]]))
+                       off[worst], str(rules["off_foot_max_deg"]), (clip.frames[over[0]], clip.frames[over[-1]]),
+                       [leg["knee"]], (clip.frames, off))
 
 
 def floor_heading_error(thigh, shin, toe):
@@ -237,23 +244,26 @@ def lowest_points(clip):
         if len(names) > 1:
             text += ", bones %s" % ", ".join(names[:6])
         clip.fault("floor", 1 - low[worst] / 0.02, text, frames[worst], low[worst],
-                   str(-rules["below_floor_max_m"]), (frames[spans[0][0]], frames[spans[-1][1]]))
+                   str(-rules["below_floor_max_m"]), (frames[spans[0][0]], frames[spans[-1][1]]),
+                   [character.glb.names[part[worst]]] + names, (frames, low), floor=floor)
     deepest = np.unravel_index(heights.argmin(), heights.shape)
     if heights[deepest] < -rules["below_floor_max_m"]:
         text = "bone %s %.3f m under the floor at f%g" % (
             character.glb.names[bones[deepest[1]]], -heights[deepest], frames[deepest[0]])
-        clip.fault("floor", 1 - heights[deepest] / 0.02, text, frames[deepest[0]], heights[deepest])
+        clip.fault("floor", 1 - heights[deepest] / 0.02, text, frames[deepest[0]], heights[deepest],
+                   parts=[character.glb.names[bones[deepest[1]]]], trace=(frames, heights[:, deepest[1]]), floor=floor)
 
     floating = (low > rules["float_max_m"]) & ~airborne(clip, frames)
     spans = [(a, b) for a, b in runs(floating) if (frames[b] - frames[a]) / character.fps >= rules["float_min_s"]]
     clip.numbers["floating_spans"] = [[float(frames[a]), float(frames[b]), round(float(low[a:b + 1].max()), 4)]
                                       for a, b in spans]
     if spans:
-        height = max(float(low[a:b + 1].max()) for a, b in spans)
+        highest = max((a + int(low[a:b + 1].argmax()) for a, b in spans), key=lambda sample: low[sample])
+        height = float(low[highest])
         text = "body floats %.3f m off the floor, %s (limit %g)" % (
             height, " ".join("f%g-%g" % (frames[a], frames[b]) for a, b in spans[:4]), rules["float_max_m"])
-        clip.fault("floor", 1 + (height - rules["float_max_m"]) / 0.05, text, frames[spans[0][0]], height,
-                   str(rules["float_max_m"]), (frames[spans[0][0]], frames[spans[-1][1]]))
+        clip.fault("floor", 1 + (height - rules["float_max_m"]) / 0.05, text, frames[highest], height,
+                   str(rules["float_max_m"]), (frames[spans[0][0]], frames[spans[-1][1]]), trace=(frames, low), floor=floor)
 
 
 def travel(clip):
@@ -279,22 +289,37 @@ def foot_slides(clip):
         numbers = clip.numbers.setdefault("foot_on_floor", {}).setdefault(leg["toe"], {})
         for label, mask, limit in (("creep", near & (speed < rules["still_speed_mps"]), rules["creep_max_m"]),
                                    ("drag", near & (speed >= rules["still_speed_mps"]), rules["drag_max_m"])):
-            worst, where, off = 0.0, (0.0, 0.0), 0.0
+            worst, where, off, first, measured = 0.0, (0.0, 0.0), 0.0, 0, mask
             for a, b in runs(mask):
-                stretch = ground[a:b + 1]
+                stretch, start, settled = ground[a:b + 1], a, np.ones(b + 1 - a, bool)
                 if label == "creep":
                     # Only while fully down: a soft touch-down or lift-off is not a slide.
                     height = clearance[a:b + 1]
-                    stretch = stretch[height <= height.min() + rules["settled_m"]]
+                    settled = height <= height.min() + rules["settled_m"]
+                    stretch, start = stretch[settled], a + int(settled.argmax())
                 moved = float(np.linalg.norm(stretch - stretch[0], axis=1).max())
                 if moved > worst:
-                    worst, where = moved, (float(clip.frames[a]), float(clip.frames[b]))
+                    worst, where, first = moved, (float(clip.frames[a]), float(clip.frames[b])), start
                     off = float(clearance[a:b + 1].max())
+                    measured = np.zeros(len(mask), bool)
+                    measured[a:b + 1] = settled
             numbers[label] = {"metres": round(worst, 4), "frames": where, "clearance_max_m": round(off, 4)}
             if worst > limit:
                 text = "foot %s %ss %.3f m on the floor f%g-%g (limit %g)" % (
                     leg["toe"], label, worst, where[0], where[1], limit)
-                clip.fault("slide", 1 + (worst - limit) / 0.05, text, where[0], worst, str(limit), where)
+                down = (clip.frames >= clip.frames[first]) & (clip.frames <= where[1])
+                clip.fault("slide", 1 + (worst - limit) / 0.05, text, where[0], worst, str(limit), where, [leg["toe"]],
+                           (clip.frames, np.where(measured, np.linalg.norm(ground - ground[first], axis=1), 0)),
+                           floor=character.config["floor_y"], path=foot_path(clip, ground, down))
+
+
+def foot_path(clip, ground, down):
+    """The way a foot goes over the ground while it is down: [frame, x, z] of some samples, and how fast the ground goes by."""
+    picked = np.flatnonzero(down)
+    picked = picked[::max(1, len(picked) // PATH_POINTS)]
+    points = [[round(float(clip.frames[i]), 3), round(float(ground[i, 0]), 4), round(float(ground[i, 1]), 4)] for i in picked]
+    return {"points": points, "metres_per_frame": clip.character.config["feet"]["travel_mps"].get(clip.name, 0.0)
+            / clip.character.fps}
 
 
 # 4. Pops -----------------------------------------------------------------------------------------
@@ -332,7 +357,7 @@ def pops(clip):
             text = "%s %s %.3g%s in one frame at f%g (limit %g)" % (
                 character.glb.names[joints[j]], label, peak[j], unit, starts[when[j]], limit)
             clip.fault("pop", peak[j] / limit, text, starts[when[j]], peak[j], str(limit),
-                       (starts[over[0]], starts[over[-1]] + 1))
+                       (starts[over[0]], starts[over[-1]] + 1), [character.glb.names[joints[j]]], (starts, change[:, j]))
         if label == "turns":
             spikes(clip, change, starts, rules)
 
@@ -354,7 +379,7 @@ def spikes(clip, change, starts, rules):
             name, change[i, j], starts[i], around[i, j], rules["spike_deg"], rules["spike_ratio"])
         over = np.flatnonzero(spike[:, j])
         clip.fault("pop", 1 + change[i, j] / rules["spike_deg"] / 2, text, starts[i], change[i, j],
-                   str(rules["spike_deg"]), (starts[over[0]], starts[over[-1]] + 1))
+                   str(rules["spike_deg"]), (starts[over[0]], starts[over[-1]] + 1), [name], (starts, change[:, j]))
 
 
 def world_turn(clip, nodes):
@@ -457,7 +482,7 @@ def joins(clip):
     if target and target[0] != clip.name and not clip.info.get("loop"):
         report_join(clip, "join", "end", clip.end, target[0], target[1])
     for event in clip.info.get("events", []):
-        if "target_clip" in event and not event.get("blend"):
+        if "target_clip" in event and "target_frame" in event and not event.get("blend"):
             label = "%s branch" % event["event"]
             report_join(clip, "join", label, event["frame"], event["target_clip"], event["target_frame"])
 
@@ -471,12 +496,17 @@ def loops(clip):
 
 # 7. Weapons --------------------------------------------------------------------------------------
 
+def names_a_shot(event):
+    """Whether an event is a shot or a stream that says which hands hold which gun."""
+    return event["event"] in ("gun_fire", "stream_start") and "hands" in event and "gun" in event
+
+
 def shot_frames(clip):
     """(frame, hand, gun) of every shot, and of every frame a stream is on."""
     events = clip.info.get("events", [])
     shots = []
     for event in events:
-        if event["event"] not in ("gun_fire", "stream_start"):
+        if not names_a_shot(event):
             continue
         frames = [event["frame"]]
         if event["event"] == "stream_start":
@@ -571,7 +601,7 @@ def weapons(clip):
         frames = sorted({f[1] for f in mine})
         text = "%s %s %s at f%g (%d shot frames off, f%g-%g)" % (hand, gun, words, frame, len(frames),
                                                                  frames[0], frames[-1])
-        clip.fault("aim", ratio, text, frame, amount, str(limit), (frames[0], frames[-1]))
+        clip.fault("aim", ratio, text, frame, amount, str(limit), (frames[0], frames[-1]), [holding_bone(rules, hand, gun)])
     for hand, gun in sorted({(f[2], f[3]) for f in roll_faults}):
         mine = [f for f in roll_faults if f[2:4] == (hand, gun)]
         roll, frame = max(mine)[:2]
@@ -580,7 +610,12 @@ def weapons(clip):
         text = "%s %s rolled %.1f° about its barrel at f%g (limit %g; frames %s)" % (
             hand, gun, roll, frame, rules["roll_max_deg"], listed)
         clip.fault("roll", 1 + (roll - rules["roll_max_deg"]) / 10, text, frame, roll, str(rules["roll_max_deg"]),
-                   (frames[0], frames[-1]))
+                   (frames[0], frames[-1]), [holding_bone(rules, hand, gun)])
+
+
+def holding_bone(rules, hand, gun):
+    """The hand bone that holds a gun, as gun_matrix takes it."""
+    return rules["mounts"].get(gun, "%s/hand.%s" % (gun, hand)).split("/")[1]
 
 
 # 8. Jaw ------------------------------------------------------------------------------------------
@@ -610,11 +645,13 @@ def jaw(clip):
                                "first": round(float(opening[0]), 2), "last": round(float(opening[-1]), 2),
                                "other_axes_max": round(float(other.max()), 3)}
     allow = clip.character.config["tolerance"]["angle_deg"]
-    check_range(clip, "jaw", "jaw opening", opening, -rules["shut_tolerance_deg"], rules["max_deg"], allow, 5.0)
+    check_range(clip, "jaw", "jaw opening", opening, -rules["shut_tolerance_deg"], rules["max_deg"], allow, 5.0,
+                parts=[rules["bone"]])
     if other.max() > rules["shut_tolerance_deg"]:
         worst = int(other.argmax())
         clip.fault("jaw", 1 + other[worst] / 10, "jaw turns %.1f° off its hinge at f%g" % (
-            other[worst], clip.frames[worst]), clip.frames[worst], other[worst])
+            other[worst], clip.frames[worst]), clip.frames[worst], other[worst], parts=[rules["bone"]],
+            trace=(clip.frames, other))
     if clip.name in rules["bite_clips"]:
         return
     if clip.kind == "face":
@@ -628,7 +665,7 @@ def jaw(clip):
         wide = clip.frames[np.abs(opening) > rules["shut_tolerance_deg"]]
         clip.fault("jaw", 1 + abs(value) / 5, "jaw not shut at %s: open %.1f° at f%g (limit %g)" % (
             where, value, frame, rules["shut_tolerance_deg"]), frame, value, str(rules["shut_tolerance_deg"]),
-            (wide[0], wide[-1]))
+            (wide[0], wide[-1]), [rules["bone"]], (clip.frames, opening))
 
 
 # 9. Tell -----------------------------------------------------------------------------------------
@@ -716,7 +753,7 @@ def tell(clip):
             text = "%s already striking %.2f s after the first movement (limit %g; %s first moves f%g, strikes from f%g)" % (
                 part, max(windup, 0), rules["min_windup_s"], part, -1 if moved is None else moved, onset)
             clip.fault("tell", 2 + (rules["min_windup_s"] - windup) / 0.1, text, onset, windup,
-                       str(rules["min_windup_s"]), (min(start, onset), hit_frame))
+                       str(rules["min_windup_s"]), (min(start, onset), hit_frame), [part])
     if seconds >= needed:
         return
     if chained:
@@ -727,7 +764,7 @@ def tell(clip):
             seconds, "a hit that names no part" if first["kind"] == "unnamed" else first["kind"], needed,
             start, hit_frame, hit_frame / fps, part_words)
     clip.fault("tell", 2 + (needed - seconds) / 0.1, text, hit_frame, seconds, str(needed),
-               (max(start, 0), hit_frame))
+               (max(start, 0), hit_frame), bones)
 
 
 def depth_of(character, bone):
@@ -782,7 +819,7 @@ def body_window(clip, window, offset, travelled):
     clip.numbers.setdefault("body_windows", []).append(
         {"window": [a, b], "attack_frames": [offset + a, offset + b], "travel": travelled})
     if text:
-        clip.fault("tell", 10, text, a, value, str(needed), (a, b))
+        clip.fault("tell", 10, text, a, value, str(needed), (a, b), bones)
 
 
 # 10. Kinds ---------------------------------------------------------------------------------------
@@ -847,7 +884,7 @@ def events(clip):
             clip.fault("events", 30, "contact_damage names '%s', which is no bone of this character" % bone)
     held = guns_held(clip)
     for event in listed:
-        if event["event"] not in ("gun_fire", "stream_start"):
+        if not names_a_shot(event):
             continue
         for hand in event["hands"]:
             shown = held(event["frame"], hand)
@@ -873,7 +910,7 @@ def guns_held(clip):
                 continue
             if event["event"] == "gun_vanish":
                 gun = None
-            elif event["event"] == "gun_appear":
+            elif event["event"] == "gun_appear" and "gun" in event:
                 gun = event["gun"]
         return gun
 
@@ -962,7 +999,17 @@ def through(clip):
             first, second, series[worst] * 100, frames[worst], limit * 100,
             " ".join("f%g-%g" % (frames[a], frames[b]) for a, b in spans[:4]), " ..." if len(spans) > 4 else "")
         clip.fault("through", 1 + (series[worst] - limit) / 0.03, text, frames[worst], series[worst], str(limit),
-                   (frames[spans[0][0]], frames[spans[-1][1]]))
+                   (frames[spans[0][0]], frames[spans[-1][1]]), bones_of(character, first) + bones_of(character, second),
+                   (frames, series))
+
+
+def bones_of(character, name):
+    """The bones of a collision part, or the hand that holds a gun."""
+    rules = character.config["collision"]
+    if name in rules["parts"]:
+        return [character.glb.names[i] for i in character.body().nodes_of(name) if i in character.joints]
+    hand, gun = name.split(" ", 1)
+    return [holding_bone(character.config["weapons"], hand, gun)]
 
 
 BODY_CHECKS = [joint_limits, hinges, feet, pops, joins, loops, weapons, jaw, tell, kinds, events, through]

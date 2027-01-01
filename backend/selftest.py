@@ -1,17 +1,19 @@
 """Prove that this install works: the whole chain on the sample character, in a temporary library on a spare port."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from backend.common import ROOT, ForgeError
+from backend.common import ROOT, ForgeError, read_json
 from backend.settings import Settings
 from engine.client import free_port
 
@@ -24,6 +26,11 @@ OWN_TOOLS = ("python_numpy", "checker_dir", "modeling_scripts_dir")
 RETIME = [[0, 0], [16, 20], [36, 40]]
 POSE = {"bone": "forearm.L", "rotation": [0.0, 0.10452846, 0.0, 0.9945219]}
 NOTE = "Raise the right hand a little higher at the top of the lift."
+# A made-up calls file: a moment for a clip of the sample, and one for a clip that the sample does not have.
+CALLS = {
+    "strike": {"moments": [[12, "play_sound", ["swish"]]]},
+    "sword_swing": {"moments": [[3, "play_sound", ["grunt"]]]},
+}
 
 
 class Failed(Exception):
@@ -215,6 +222,54 @@ class SelfTest:
         self.keep("strike")
         return f"strike changed, {', '.join(put_back)} put back"
 
+    def add_from_glb_alone(self) -> str:
+        """A GLB in a game's folder is added by name and path only: what lies beside it is taken, the rest worked out."""
+        game = self.app.folder / "game"
+        game.mkdir()
+        glb, calls = game / "hero.glb", game / "hero.calls.json"
+        shutil.copyfile(ROOT / "samples" / "sample.glb", glb)
+        calls.write_text(json.dumps(CALLS), encoding="utf-8")
+        shield = game / "shield.glb"
+        shutil.copyfile(ROOT / "samples" / "hammer.glb", shield)
+        game_before = self.app.ask("GET", "/settings")["game_dir"]
+        self.app.ask("PUT", "/settings", {"game_dir": str(game)})
+        found = self.app.ask("GET", f"/beside?glb={urllib.parse.quote(str(glb))}")
+        expected = {"blend": None, "events": str(calls), "checker_config": None, "physics_config": None}
+        need(found == expected, "The files beside the GLB were not found as they should be.")
+
+        library_before = self.app.ask("GET", "/version")["library"]
+        model = self.app.ask("POST", "/models", {"name": "Hero", "glb": str(glb)})
+        need(self.app.ask("GET", "/version")["library"] != library_before, "The library does not say that it changed.")
+        address = f"/models/{model['id']}"
+        answer = self.app.ask("GET", f"{address}/versions/1/clips")
+        clips = {clip["name"]: clip for clip in answer["clips"]}
+        beats = [(beat["frame"], beat["label"]) for beat in clips["strike"]["beats"]]
+        kept = read_json(self.app.folder / "workspace" / "models" / model["id"] / "versions" / "1" / "events.json", {})
+        events = {name: entry["events"] for name, entry in kept.get("clips", {}).items() if entry["events"]}
+        event = {"frame": 12, "event": "play_sound", "arguments": ["swish"]}
+        need(beats == [(12, "play_sound")], "The calls file's moment is not a beat of its clip.")
+        need(events == {"strike": [event]}, "The calls file was not kept as events with their arguments.")
+        need(answer["events_unmatched"] == ["sword_swing"], "The row that fits no clip is not listed.")
+        looping = sorted(name for name, clip in clips.items() if clip["loop"])
+        need(looping == ["idle", "walk"], f"The clips taken as loops are: {', '.join(looping) or 'none'}.")
+        titles = sorted(part["title"] for part in answer["parts"])
+        limbs = sorted(f"{side} {part}" for side in ("Left", "Right") for part in ("arm", "hand", "leg", "foot"))
+        need(titles == limbs, "The parts of the arms and legs were not found.")
+        need(answer["limbs"] == {"arms": 2, "legs": 2, "legs_checked": 2, "knees_checked": 2}, "The arms and legs were not counted as they should be.")
+        need(model["source"]["glb"] == str(glb) and model["game"] == {"glb_to": str(glb)}, "The model has no place in the game.")
+        offered = self.app.ask("GET", f"{address}/props/found")
+        only_shield = {"placed": [], "beside": [{"name": "shield", "glb": str(shield)}], "more": False, "folder": None}
+        need(offered == only_shield, "The thing beside the GLB is not offered.")
+        need(self.app.ask("GET", f"{address}/props") == [], "The thing beside the GLB was added without being asked for.")
+
+        self.app.do_job(f"{address}/versions/1/check")
+        faults = self.app.ask("GET", f"{address}/versions/1/faults")["clips"]
+        failed = [f"{name}: {listed[0]['text']}" for name, listed in faults.items() if listed]
+        need(len(faults) == 4 and not failed, f"The checks did not pass every clip. {'; '.join(failed)}")
+        self.app.ask("DELETE", address)
+        self.app.ask("PUT", "/settings", {"game_dir": game_before})
+        return f"{len(clips)} clips, {len(titles)} parts, 1 thing offered, no faults"
+
     def ask_ai(self) -> str:
         """The chosen AI does one note, and its result is put aside."""
         need(bool(self.app.real_ai["ai_provider"]), "No AI is chosen. Choose one with --set ai_provider=...")
@@ -271,6 +326,7 @@ def run_selftest(with_ai: bool) -> int:
             ("Retime a clip", test.retime),
             ("Pose a bone", test.pose),
             ("Send a note to a stand-in for the AI", test.ask_standin),
+            ("Add a model from its GLB alone", test.add_from_glb_alone),
         ]
         if with_ai:
             steps.append(("Send a note to the AI", test.ask_ai))

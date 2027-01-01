@@ -2,7 +2,9 @@
 
 import {selectClip} from "./actions.js";
 import {openPending} from "./ai_actions.js";
+import * as api from "./api.js";
 import {el, tip} from "./dom.js";
+import {pickFault} from "./faults.js";
 import {buildMarkdown} from "./markdown.js";
 import {buildFault} from "./panel_faults.js";
 import {guarded, state, watch} from "./state.js";
@@ -15,20 +17,35 @@ function buildPutBack(names) {
 	return el("section", {}, el("h2", {textContent: `Put back ${names.length}`}), ...rows);
 }
 
-/** Build the faults the checker found on the note's clip in the result. */
-function buildFaultList(clip, faults) {
-	const found = faults.clips[clip];
-	const heading = el("h2", {textContent: `Faults on ${clip}`});
-	if (!found || found.length === 0) {
-		return el("section", {}, heading, el("p", {className: "dim", textContent: found ? "No faults" : "Not checked yet"}));
+/** Build the faults the checker found on the note's clip in the result, but for those that are ignored. */
+function buildFaultList({clip, version, faults: then}) {
+	const section = el("section", {}, el("h2", {textContent: `Faults on ${clip}`}));
+	const pick = (fault) => guarded(async () => {
+		await openPending(fault.frame ?? undefined);
+		pickFault(fault);
+	});
+	/** Put the faults of the result in the section. */
+	const list = ({clips}) => {
+		const found = clips[clip];
+		if (!found || found.length === 0) {
+			section.append(el("p", {className: "dim", textContent: found ? "No faults" : "Not checked yet"}));
+			return;
+		}
+		section.append(...found.map((fault) => buildFault(fault, pick)));
+	};
+	// The ones the result came with may hold what has been ignored since, so without it in view they are asked for again.
+	if (state.version === version && state.faults) {
+		list(state.faults);
 	}
-	const pick = (frame) => guarded(() => openPending(frame));
-	return el("section", {}, heading, ...found.map((fault) => buildFault(fault, pick)));
+	else {
+		api.getFaults(state.model.id, version).catch(() => then).then(list);
+	}
+	return section;
 }
 
 /** Build the Result tab. */
 export function buildResult(root) {
-	watch(["pending"], () => {
+	watch(["pending", "faults"], () => {
 		const {pending} = state;
 		root.replaceChildren();
 		if (pending === null) {
@@ -46,7 +63,7 @@ export function buildResult(root) {
 			root.append(buildPutBack(pending.put_back));
 		}
 		if (pending.clip !== null) {
-			root.append(buildFaultList(pending.clip, pending.faults));
+			root.append(buildFaultList(pending));
 		}
 	});
 }

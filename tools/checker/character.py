@@ -124,17 +124,22 @@ class Clip:
         picked = np.minimum(np.searchsorted(self.frames, wanted - 1e-4), len(self.frames) - 1)
         return np.unique(np.append(picked, len(self.frames) - 1))
 
-    def fault(self, check, severity, text, frame=None, value=None, limit=None, span=None):
+    def fault(self, check, severity, text, frame=None, value=None, limit=None, span=None, parts=None, trace=None, **more):
         """Record a fault; severity orders the faults of one clip, 1 being just over the limit.
 
-        span is the first and last offending frame, which an allow entry has to cover.
+        span is the first and last offending frame, which an allow entry has to cover. parts are the bones at fault, the
+        worst first, and trace is (frames, values), the measured value over the clip, of which one a frame is kept.
         """
         if span is None and frame is not None:
             span = (frame, frame)
         self.faults.append({"check": check, "severity": round(float(severity), 3), "text": text,
                             "frame": None if frame is None else round(float(frame), 3),
                             "span": None if span is None else [round(float(span[0]), 3), round(float(span[1]), 3)],
-                            "value": None if value is None else round(float(value), 4), "limit": limit})
+                            "value": None if value is None else round(float(value), 4), "limit": limit, **more})
+        if parts:
+            self.faults[-1]["parts"] = list(dict.fromkeys(parts))
+        if trace is not None:
+            self.faults[-1]["series"] = thinned(*trace, frame)
 
     def apply_allow_list(self):
         """Mark the faults someone has accepted, using the config's allow entries."""
@@ -148,6 +153,14 @@ class Clip:
     def open_faults(self):
         """The faults nobody has accepted."""
         return [fault for fault in self.faults if "allowed" not in fault]
+
+
+def thinned(frames, values, worst):
+    """A measured value at every whole frame, at the worst one, at its largest and at the last, as lists for the report."""
+    wanted = np.append(np.arange(0, frames[-1]), [frames[-1], frames[np.abs(values).argmax()], frames[-1] if worst is None else worst])
+    picked = np.unique(np.minimum(np.searchsorted(frames, wanted - 1e-3), len(frames) - 1))
+    return {"frames": [round(float(frame), 3) for frame in frames[picked]],
+            "values": [round(float(value), 4) for value in values[picked]]}
 
 
 def allows(entry, fault):

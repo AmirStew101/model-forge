@@ -15,6 +15,8 @@ BROWSERS = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Applicatio
 BROWSER_WINDOW = "Chrome_WidgetWin"
 READY_SECONDS = 20
 RESTORE = 9
+MAXIMIZE = 3
+START_MAXIMIZED = "--start-maximized"
 ERROR_IN_FRONT = 0x10010
 
 
@@ -47,10 +49,12 @@ def browser_windows() -> dict[int, str]:
     return found
 
 
-def open_window(port: int) -> None:
+def open_window(port: int, maximized: bool = True) -> None:
     """Open the app in a window of its own, or in the default browser when Edge and Chrome are missing.
 
-    Every copy's window has the same title, so the new one is known by not having been there before.
+    Every copy's window has the same title, so the new one is known by not having been there before. `maximized`
+    makes it fill the screen: a browser that is already running does not read that from the command, so the window
+    is also told once it is found.
     """
     address = f"http://{HOST}:{port}"
     browser = find_browser()
@@ -58,12 +62,14 @@ def open_window(port: int) -> None:
         webbrowser.open(address)
         return
     before = browser_windows()
-    subprocess.Popen([browser, f"--app={address}"])
+    subprocess.Popen([browser, f"--app={address}", *([START_MAXIMIZED] if maximized else [])])
     deadline = time.monotonic() + READY_SECONDS
     while time.monotonic() < deadline:
         for window, title in browser_windows().items():
             if title == TITLE and window not in before:
                 record_window(window)
+                if maximized:
+                    ctypes.WinDLL("user32").ShowWindow(ctypes.c_void_p(window), MAXIMIZE)
                 return
         time.sleep(0.2)
 
@@ -75,18 +81,18 @@ def is_answering(port: int) -> bool:
         return probe.connect_ex((HOST, port)) == 0
 
 
-def open_window_when_ready(port: int) -> None:
+def open_window_when_ready(port: int, maximized: bool = True) -> None:
     """Wait for the server to answer, then open the window."""
     deadline = time.monotonic() + READY_SECONDS
     while not is_answering(port) and time.monotonic() < deadline:
         time.sleep(0.2)
-    open_window(port)
+    open_window(port, maximized)
 
 
-def show_window(port: int, window: int | None) -> None:
+def show_window(port: int, window: int | None, maximized: bool = True) -> None:
     """Bring this copy's window to the front, or open one when it is gone."""
     if window is None or browser_windows().get(window) != TITLE:
-        open_window(port)
+        open_window(port, maximized)
         return
     user32 = ctypes.WinDLL("user32")
     if user32.IsIconic(ctypes.c_void_p(window)):

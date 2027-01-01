@@ -31,20 +31,55 @@ there is a model and nothing needed is missing. You can always open it here or a
 4. Press **Add your model…** to bring in a character of your own. All it takes is one file: a GLB, or an FBX, OBJ or Blender
    file. The other fields can stay empty and be filled in later, in Settings on the **Model** tab.
 
-**What else a model can have**
+**What the app does by itself**
 
-- **A Blender file:** the one the character is made in, so edits start from it.
-- **An events file:** says when things happen in each clip. It gives the timeline its beats.
-- **A checker config:** the character’s limits, for **Run checks**.
-- **A balance config:** more about its weight and feet. **Balance** works without it.
+With only the model’s file, it lists the clips under headings taken from their names. **Run checks** looks for sudden
+jumps in every bone and, when it finds legs by the bones’ names, for feet that slide or sink and knees that bend the wrong
+way; a walk on the spot is not counted as sliding.
+
+A clip loops when its name says so (such as idle or walk) and it ends where it starts; what the events file says wins.
+
+A model added from a GLB inside your game’s folder already has its **Send to game** place, which you can change in Settings.
+
+**What a file of your own adds**
+
+Give it the model’s name and keep it beside the model, and it is filled in when you add the model. For a model in hero.glb:
+
+- **A Blender file** (hero.blend): the one the character is made in, so edits start from it.
+- **An events file** (hero_events.json): when things happen in each clip. It gives the timeline its beats and hit windows,
+  and can say which part of the body a clip moves and what is held. A game’s own list of the moments in each clip
+  (hero.calls.json) works too.
+- **A checker config** (hero_checker.json): the limits of the character’s joints, such as elbows, wrists and fingers, and
+  everything else the checker can do.
+- **A balance config** (hero_physics.json): more about its weight and feet. **Balance** works without it.
 
 **When something does not work**
 
 - Open Setup and press **Check again**. Each line says what is wrong and what to do.
 - A grey control says why it is grey when you rest the pointer on it.
 - A bar under the top bar says when the app was updated and has to restart. **Restart now** does it for you.
-- A message at the top of the window says why something failed. The details are in the folder **logs**, beside the app.
+- A message over the picture of the model says why something failed. The details are in the folder **logs**, beside the app.
 - An AI helper can set the app up for you: point it at the file **AGENTS.md**, beside the app.
+`,
+	},
+	{
+		title: "Where the app looks",
+		text: `
+Every default is a general place: beside the file you chose, inside the app’s own folder, or where programs are usually
+installed. It is never a folder of one person’s PC. A place you give is used instead, and clearing it goes back to the
+default. The two exceptions, a model’s files and its props, are in the table.
+
+| What | Where the app looks by itself | To use another place |
+|---|---|---|
+| Blender | Where it is usually installed, also from Steam or the Microsoft Store | **Settings**, **Programs** |
+| The animation checker and the modeling scripts | The copies that come with the app | **Settings**, **Programs**. A folder without the tool in it is passed over, and a model without a checker config of its own is always checked by the app’s own copy. |
+| A model’s Blender file, events file, checker config and balance config | Beside the model’s file when you add it, named after it. For hero.glb: hero.blend, hero_events.json or hero.calls.json, hero_checker.json, hero_physics.json | The fields when you add the model, and later **Settings**, **Model**. A cleared field means that the model has none; the app does not look again. |
+| A model’s props | The model’s folder, then the folder of its events file | **Look in another folder…** under **Manage props…**. That folder is looked in as well, after the other two. **Choose its file…** takes a file for one thing. |
+| A model’s place in the game | The file it was added from, when that is a GLB inside your game’s folder | **Settings**, **Send to game** |
+| Your game’s folder | Nowhere: there is none until you choose it | **Settings**, **Programs** |
+| An AI program | Where it is usually installed | **Settings**, **AI** |
+| The folder the AI works in | The folder ai inside workspace | **Settings**, **AI** |
+| Your models, notes and settings | The folder workspace inside the app’s folder | They stay there |
 `,
 	},
 	{
@@ -59,7 +94,8 @@ is finished first.
 - **Middle:** the model, playing the clip you picked.
 - **Under it:** the timeline of that clip, from its first frame to its last.
 - **Right:** your notes, the faults the checks found, balance, what changed, the model itself, and facts about the clip.
-- **Top:** which model and which version you are looking at, and what the app is doing in the background.
+- **Top:** which model and which version you are looking at, and what you can do with it. What the app is doing in the
+  background, and what it has to tell you, shows over the model.
 
 Rest the pointer on anything for a moment and it tells you what it does. When a control is grey, the same description
 says why, and what to do about it. Right-click almost anything to see what you can do with it.
@@ -108,26 +144,59 @@ version…** adds any other file of the same model, for example an older one.
 **Compare** plays two versions side by side, in step. The one you are looking at is on the right. In the clip list, a blue
 dot marks clips that move differently between the two. The **Changes** tab lists them and says how much.
 
-To make another version the current one, look at it, right-click the version picker and choose **Make current**.
+The picker marks the current one. To make another version the current one, look at it and press **Make current** beside the
+picker.
 `,
 	},
 	{
 		title: "Checks and faults",
 		text: `
-**Run checks** measures every clip of the version you are looking at. It finds:
+**Run checks** measures every clip of the version you are looking at. It works on any model, and without a file of your
+own it finds:
 
-- joints bent past what the body can do
-- pops, where a part jumps between two frames
-- feet that slide while they stand
+- sudden jumps, where a bone pops between two frames
+- feet that slide or sink, and knees that bend the wrong way, on the legs it finds by the bones’ names. A walk on the spot is
+  not counted as sliding, and knees are judged only when the legs are bent a little in the rest pose.
+
+A **checker config**, a file of your own with this character’s limits, adds:
+
+- joints bent past what the body can do, such as elbows, wrists and fingers
 - parts that pass through each other
 - attacks that hit sooner than they should
+- everything else the checker can do
 
-It takes a few minutes, and you can go on working meanwhile. To measure only one clip, right-click it in the list.
+It takes a few minutes, and you can go on working meanwhile. A line over the picture then says what was
+found. To measure only one clip, right-click it in the list.
 
-Faults show as red bars on the timeline and as a list in the **Faults** tab. Click one to go to it. Under **Accepted** are
-faults somebody has said are fine, with the reason.
+Faults show as red bars on the timeline and as a list in the **Faults** tab. Click one in either place to **pick** it:
 
-The checks need a **checker config**, a file with the character’s limits. It is set in Settings, on the **Model** tab.
+- Its parts are selected, its frames are marked as a section, and the clip stops where it is worst.
+- A card under it says what was measured, the value, what is allowed, and how far past that it is.
+- The view shows it where it happens. **Fault** over the view turns this off and on again.
+
+**What the fault view draws.** The parts at fault are red. For a joint past its limit, the green fan is what is allowed, the red
+one is what is too much, and the hand points at the value; a small fault is drawn a little larger, and the number beside it is
+exact. For a jump, the blue part is just before it and the red one just after. For the floor, the square is the floor and the rod
+is how far the lowest point is from it. For a foot that slides, the green disk is how far it may go and the line is how far it
+goes. A fault about events or about where clips meet has only its card. The marks move as you play. When your own copy of the
+checker gives only the worst value, they stay at that one and say its frame. They show what was measured: change the clip, and
+the next check measures it again.
+
+**Ignore** puts a fault you can live with under **Ignored**, and it is not counted any more, in every version of the model. It is the
+same fault as long as the same thing is measured on the same part of the same clip, whatever the numbers and frames; only an
+event's fault goes with the frame the event is on. When a check of the current version no longer finds it, it is gone from there too. **Unignore** lists it again. Faults that the checker config
+allows are there as well, with the reason; those are changed in the config.
+
+**Fix…** is there when the app can work out a change that removes the fault for certain, without an AI. It tries the change
+out with the checks on every clip of the model, which takes longer the more clips there are, says exactly what would change,
+and makes it only when you press **Apply**: a new version that waits for
+**Accept** or **Reject**. It does this for a joint of the arms, the back or the head past its limit, a bone that is off its joint, a
+single frame on which a part stands out, a loop or a join that does not meet, too little warning before a hit, and an event
+outside its clip. When no change removes the fault without making another, or making one worse, on any clip, it says which and changes nothing: fix
+that one first. Feet, knees and parts that pass
+through each other need an eye: use **Pose**, or write a note.
+
+A checker config is set in Settings, on the **Model** tab. For a model without one, **Info** says what is checked.
 `,
 	},
 	{
@@ -176,13 +245,17 @@ words, such as “jaw, head · frames 10–20”.
 beside the model forgets them. The **Parts** tab on the left lists all of them by name. There, Shift+click takes everything
 in between, and a click on a heading takes the whole group.
 
+Right-click a part and choose **Select all parts below** to take everything that hangs on it as well: on an elbow the forearm,
+the hand and every finger. **Select all parts above** takes the rest of the body instead. Both also work with several parts
+selected.
+
 **Frames.** Choose **This frame**, **Whole clip**, or mark a **section** by holding Shift and dragging along the timeline.
 
 What the selection does:
 
 - A new note is about it. The note shows the parts as small labels, and the AI may then change only those parts.
 - **Pose** works on it.
-- Right-click and **Check this part** lists only the faults that name it.
+- Right-click and **Check this part** lists only the faults that are on it.
 `,
 	},
 	{
@@ -198,12 +271,16 @@ For small changes that are not worth sending to the AI.
    and goes away again.
 
 You see the change at once when you play. You can change several parts before you press **Apply**, which makes a new version
-to accept or reject. **Discard** drops everything you did.
+to accept or reject. **Discard** drops everything you did. **Ctrl + Z** takes back one change at a time.
 
 The panel keeps out of the way of the part you are working on. Drag it by its title to put it somewhere else.
 
-With several parts selected they all turn by the same amount, which is an easy way to bend a back or curl a
-hand.
+Several selected parts turn and move as one. The handle is on the part you selected first, or on the one it hangs on when
+that is selected too. An elbow with all parts below it turns as a whole arm about the elbow; two hands keep their places to
+each other and turn about the first. On a section or the whole clip, separate parts get the change of the frame you made it
+on, so where the clip moves them apart they do not stay together.
+
+Right-click the part or the handle to switch between turning and moving, put a part back, undo, apply or discard.
 
 A clip that moves only the face, the legs or the upper body takes no other parts. Pose is then grey and says so.
 `,
@@ -211,20 +288,33 @@ A clip that moves only the face, the legs or the upper body takes no other parts
 	{
 		title: "Props",
 		text: `
-A **prop** is something the model holds, such as a sword. Props are only for looking: they are never part of a version, a check
-or an AI edit.
+A **prop** is a thing shown on a bone, such as a sword in a hand, so that you can judge a clip with it. It is never written
+into the model, its animations or the game, and no check and no AI edit changes it.
 
-The list is in the **Info** tab, and in the menu when you right-click the view. **Auto** shows a prop when the clip says it is
-in the hand, so it appears and vanishes when it does in the game. **Shown** and **Hidden** keep it one way.
+**Props** at the top of the window lists the props of this model and everything you can do with them. The **Info** tab has the
+same list in short.
 
-To add one, open **Settings**, go to **Props** and press **Add prop**. Give it a name, choose its GLB file, and choose the bone
-it is attached to, which is usually a hand. **Manage props…** in the Info tab and in the view’s menu goes straight there.
+**Add one.** The app looks in the model’s own folder and in the folder of its events file, and lists what it finds under
+**Found**. **Add** puts it where the events file says; **Add…** lets you choose the bone when nothing says it, which is usually
+a hand. For any other file press **Add prop**. If your props are somewhere else, press **Look in another folder…**; the folder
+is kept for this model. When the clips name something whose file was not found, **Choose its file…** takes it from you.
+
+**Place it.** A prop you add sits on the bone just as its file was made, which is seldom right for a hand.
+
+1. Press **Place** beside the prop, or right-click the prop in the view and choose **Place**. A handle appears on it.
+2. Drag an arrow to move it. Choose **Turn** for rings that turn it. The small panel has the same as numbers, with **−** and
+   **+** for small steps.
+3. Press **Done**. Every change is kept at once. **Ctrl + Z** takes back one at a time, and **Put back** all of them since you
+   pressed Place.
+
+It is then in that place in every clip. A thing held in both hands is two props, and each is placed by itself.
+
+**Choose when it shows.** Each prop has a picker. **Auto** does as the clip’s events say, so a sword appears and vanishes when it
+does in the game; when the events say nothing about it, it shows. **Shown** and **Hidden** keep it one way.
 
 Props belong to **groups**. A group is what a clip’s events call the thing, such as “sword”; that is how Auto knows which prop
-to show. The left and the right one share a group.
-
-If the clips name something that has no prop yet, it is listed under **From the events file**. Choose its file there, and the
-app puts it in the right place in each hand. **Change…** puts a prop on another bone or in another group.
+is meant. The left and the right one share a group. **Change…** puts a prop on another bone or in another group, and **Remove**,
+pressed twice, takes it off the model.
 `,
 	},
 	{
@@ -241,7 +331,7 @@ Retime changes **when** things happen in a clip, without changing the poses.
 You see the new timing at once when you play. **Apply** makes a new version of it, which you then accept or reject.
 **Discard** puts the old timing back. Going to another clip also drops it.
 
-With the arrow keys, the beat you clicked last moves one frame at a time.
+With the arrow keys, the beat you clicked last moves one frame at a time. **Ctrl + Z** takes back one move at a time.
 
 Retime is grey when you are looking at a version that is not the current one, while a change is being made, and while a
 result waits.
@@ -293,8 +383,9 @@ A new model can be a GLB, or an FBX, OBJ or Blender file. Choose **Add model…*
 one. It always shows first which files it will write, which of them are overwritten, and what will run. Nothing happens
 before you press **Send**. Copies of overwritten files are kept for a week.
 
-Where the files go is set for each model in Settings, on the **Send to game** tab. The button is grey until that is filled in,
-while a result waits, and while something is being done with the model.
+A model added from a GLB inside your game’s folder is already set to go back to that file. For the others, and to change
+it, use Settings, on the **Send to game** tab. The button is grey while there is no place, while a result waits, and while
+something is being done with the model.
 
 When it is finished the app says so in one line. If the program failed, the files stay in the game, and the app shows what
 the program said.
@@ -309,7 +400,7 @@ the program said.
   no fault; the line under it says what does not work without it.
 - **AI:** which AI works on your notes, with which model, and whether your user name is kept from it.
 - **View:** the player’s eye height and distance, the floor grid, the background, how long the pointer rests before a
-  description opens, and the panel sizes.
+  description opens, whether the window opens maximized, and the panel sizes.
 
 The other three are about the open model:
 
@@ -335,9 +426,14 @@ lines fold a panel away and bring it back.
 | ↑ ↓ | The clip before or after |
 | Shift + drag on the timeline | Mark a section |
 | Ctrl + click on the model or a part | Add it to the selection, or take it out |
+| Shift + ↓ | Select all parts below the selected ones too |
+| Shift + ↑ | Select all parts above instead: the rest of the body |
+| Ctrl + Z | Undo the last change to the selected parts, a pose, a new timing or the place of a prop |
+| Ctrl + Y or Ctrl + Shift + Z | Bring back what you undid |
 | Ctrl + Enter | Add the note you are writing |
 | Esc | Close a menu, a window or a description |
 | F1 | Help |
+| Ctrl + R or F5 | Load the page again |
 `,
 	},
 ];

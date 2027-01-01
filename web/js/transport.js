@@ -2,13 +2,12 @@
 
 import {cancelJob} from "./ai_actions.js";
 import {el, formatSeconds, setOff, setPressed, setTipLead, tip, workText} from "./dom.js";
+import {applyEdit, waitingEdit} from "./hand_edits.js";
 import {clipReason, poseReason, retimeReason} from "./off.js";
 import {step, togglePlay} from "./player.js";
-import {applyPose, describePose, discardPose, isPosing} from "./pose.js";
-import {applyRetime, describeRetime, discardRetime, isRetiming, previewClip} from "./retime.js";
+import {isPosing} from "./pose.js";
+import {isRetiming, previewClip} from "./retime.js";
 import {
-	activePose,
-	activeRetime,
 	currentFrame,
 	guarded,
 	isHeld,
@@ -23,12 +22,6 @@ import {OFF, TIPS} from "./tips_text.js";
 /** Each speed with its description. */
 const SPEEDS = [[1, "speed_full"], [0.5, "speed_half"], [0.25, "speed_quarter"]];
 
-/** The two edits made by hand: what is waiting to be applied, how to say it, apply it and drop it. */
-const EDITS = [
-	{active: activeRetime, describe: describeRetime, apply: applyRetime, discard: discardRetime},
-	{active: activePose, describe: describePose, apply: applyPose, discard: discardPose},
-];
-
 /** Build the switches for editing by hand with Apply and Discard, or the running edit with its time and Cancel. */
 function buildEdits() {
 	const retime = el("button", {textContent: TIPS.retime.name, dataset: tip("retime")});
@@ -39,14 +32,11 @@ function buildEdits() {
 	const cancel = el("button", {className: "quiet", textContent: "Cancel", dataset: tip("edit_cancel")});
 	const summary = el("span", {className: "edit-summary", dataset: tip("edit_summary")});
 
-	/** The edit that waits to be applied, or undefined. There is never more than one. */
-	const waiting = () => EDITS.find((edit) => edit.active());
-
 	/** Show what can be done by hand now. */
 	function draw() {
 		const job = modelJob();
 		const running = job?.kind === "edit" ? job : null;
-		const edit = waiting();
+		const edit = waitingEdit();
 		const text = running?.summary ?? edit?.describe() ?? "";
 		setOff(retime, retimeReason());
 		setPressed(retime, isRetiming());
@@ -63,16 +53,16 @@ function buildEdits() {
 
 	retime.onclick = () => setState({retiming: !state.retiming, selected: null});
 	pose.onclick = () => setState({posing: !state.posing});
-	discard.onclick = () => waiting().discard();
+	discard.onclick = () => waitingEdit().discard();
 	apply.onclick = async () => {
 		setOff(apply, OFF.busy);
-		setState({message: null});
-		await guarded(waiting().apply);
+		await applyEdit();
 		setOff(apply, null);
 	};
 	cancel.onclick = () => guarded(() => cancelJob(modelJob()));
 	watch(
-		["model", "version", "clips", "clipName", "retiming", "retime", "posing", "pose", "parts", "rig", "jobs", "pending"],
+		["model", "version", "clips", "clipName", "retiming", "retime", "posing", "pose", "parts", "rig", "jobs", "pending",
+			"applying"],
 		draw,
 	);
 	draw();

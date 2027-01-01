@@ -3,6 +3,8 @@
 
 import {balanceOf, troubledSpans} from "./balance.js";
 import {el, formatFrames, formatSeconds, tip} from "./dom.js";
+import {pickFault} from "./faults.js";
+import {beginStep, endStep} from "./history.js";
 import {setMenu} from "./menu.js";
 import {beatMenu, faultMenu, timelineMenu} from "./menus.js";
 import {faultMeasure} from "./panel_faults.js";
@@ -22,6 +24,9 @@ const RULER_SPACING = 44;
 const LABEL_HEIGHT = 14;
 const LABEL_LETTER_WIDTH = 6;
 const LABEL_MAX_WIDTH = 170;
+
+/** How far the pointer may move on a fault's bar for the press to still pick it, in pixels. */
+const CLICK_REACH = 3;
 
 /** Rows for faults that overlap in time. */
 const FAULT_ROWS = 3;
@@ -143,6 +148,8 @@ function buildFaultBars() {
 		const row = rows[index] === -1 ? FAULT_ROWS - 1 : rows[index];
 		const style = {...across(first, last), top: `${row * 6}px`};
 		const bar = el("div", {className: "fault-bar", style, dataset: tip("fault_bar", lines.filter(Boolean).join("\n"))});
+		bar.dataset.fault = fault.id;
+		bar.classList.toggle("picked", fault.id === state.faultId);
 		setMenu(bar, () => faultMenu(fault));
 		return bar;
 	});
@@ -188,6 +195,9 @@ function listenForPointer(track, redraw) {
 	/** The beat or grip being moved as {grabbed, x}, with the pointer's first place in pixels, or null. */
 	let move = null;
 
+	/** The fault under a press that may yet pick it, with the pointer's first place in pixels, or null. */
+	let pressed = null;
+
 	/** Frame the range started on, or null while seeking. */
 	let rangeStart = null;
 
@@ -217,16 +227,25 @@ function listenForPointer(track, redraw) {
 		const grip = event.shiftKey ? null : event.target.closest("[data-from], [data-edge]");
 		if (grip && isRetiming()) {
 			heldSpan = span();
+			// A cursor left in a text box would keep the keys that move and undo the beat.
+			document.activeElement.blur();
+			beginStep();
 			move = {grabbed: grab(readGrip(grip)), x: event.clientX};
 			return;
 		}
 		setState({playing: false, selected: null});
 		rangeStart = event.shiftKey ? frameUnder(event) : null;
+		const bar = event.shiftKey ? null : event.target.closest("[data-fault]");
+		pressed = bar && {id: bar.dataset.fault, x: event.clientX};
 		follow(event);
 	};
 	track.onpointermove = (event) => {
 		if (!track.hasPointerCapture(event.pointerId)) {
 			return;
+		}
+		if (pressed && Math.abs(event.clientX - pressed.x) > CLICK_REACH) {
+			// It has become a drag along the clip.
+			pressed = null;
 		}
 		if (move === null) {
 			follow(event);
@@ -237,10 +256,16 @@ function listenForPointer(track, redraw) {
 		}
 	};
 	track.onlostpointercapture = () => {
+		const fault = clipFaults().find(({id}) => id === pressed?.id);
+		pressed = null;
+		if (fault) {
+			pickFault(fault);
+		}
 		if (move !== null) {
 			move = null;
 			heldSpan = null;
 			letGo();
+			endStep();
 			redraw();
 		}
 	};
@@ -305,9 +330,12 @@ export function buildTimeline(root) {
 
 	root.append(buildSelectionBar(), buildTransport(), el("div", {className: "track-frame"}, track));
 	listenForPointer(track, drawLanes);
-	watch(["clips", "otherClips", "clipName", "faults", "notes", "retime", "selected", "balance", "physics"], drawLanes);
+	watch(
+		["clips", "otherClips", "clipName", "faults", "faultId", "notes", "retime", "selected", "balance", "physics"],
+		drawLanes,
+	);
 	// The jobs change with every poll, but the lanes only when dragging is allowed or no longer allowed.
-	watch(["model", "retiming", "jobs", "pending", "pose"], () => {
+	watch(["model", "retiming", "jobs", "pending", "applying", "pose"], () => {
 		if (drawnMovable !== isRetiming()) {
 			drawLanes();
 		}

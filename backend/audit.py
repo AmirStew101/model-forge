@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from backend.common import ForgeError, named, now, read_json, write_json
+from backend.common import named, now, read_json, write_json
 from backend.glb_model import behind_the_glb, describe_nodes
 from backend.jobs import JobRunner
 from backend.library import Library, blend_stamp
@@ -32,9 +32,7 @@ class Audits:
         """Queue an audit of a version and return the id of the job."""
         folder = self._library.version_folder(model_id, number)
         self._settings.blender()
-        scripts = Path(self._settings.all()["modeling_scripts_dir"])
-        if not (scripts / "audit_mesh.py").is_file():
-            raise ForgeError(f"The modeling scripts are not in {scripts}. Change their folder in the settings.")
+        scripts = self._settings.tool_folder("modeling_scripts_dir")
         record = self._library.record(model_id)
 
         def work(jobs: JobRunner, _job_id: str) -> dict[str, Any]:

@@ -40,6 +40,19 @@ def inside_game(text: str, game_dir: str, what: str) -> Path:
     return path
 
 
+def place_in_game(record: dict[str, Any], game_dir: str) -> dict[str, str] | None:
+    """Where a model goes in the game: what was saved for it, or else its source GLB when that is in the game folder.
+
+    Nothing is worked out from a game folder that is not there.
+    """
+    if record.get("game"):
+        return record["game"]
+    source = Path(record["source"]["glb"])
+    if not game_dir or not Path(game_dir).is_dir() or source.suffix.lower() != ".glb":
+        return None
+    return {"glb_to": str(source)} if source.resolve().is_relative_to(Path(game_dir).resolve()) else None
+
+
 def check_game(game: dict[str, Any] | None, game_dir: str) -> dict[str, str] | None:
     """Return where the model goes in the game, with full paths; None or no target clears it."""
     if not game or not (game.get("glb_to") or "").strip():

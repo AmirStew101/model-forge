@@ -55,6 +55,11 @@ export function seekClipFrame(frame) {
 	seekFrame(toClockFrame(frame));
 }
 
+/** The time at which a frame of the version's own clip plays, which may lie between two frames, as a check measures it. */
+export function timeOfClipFrame(frame) {
+	return Math.min(lastFrame(), Math.max(0, toClockFrame(frame))) / state.fps;
+}
+
 /** Pause and move by whole frames. */
 export function step(frames) {
 	setState({playing: false});

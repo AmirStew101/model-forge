@@ -108,14 +108,14 @@ def check_beats(entry: dict[str, Any]) -> None:
 
 
 def frames_in(value: Any) -> Iterator[Any]:
-    """Every frame of this clip that an entry names, at any depth."""
+    """Every frame of this clip that an entry names, at any depth. An event's arguments are the game's own, not frames."""
     if isinstance(value, dict):
         for key, inner in value.items():
             if key == "frame":
                 yield inner
             elif key in FRAME_LISTS and isinstance(inner, list):
                 yield from inner
-            else:
+            elif key != "arguments":
                 yield from frames_in(inner)
     elif isinstance(value, list):
         for inner in value:

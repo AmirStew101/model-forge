@@ -41,7 +41,7 @@ class Glb:
         self.rest_s = np.array([node.get("scale", [1, 1, 1]) for node in nodes], float)
         self.unit = 1.0
         self.unit = self._world_unit()
-        self.animations = self._read_animations(Path(path).stem)
+        self.animations = self._read_animations()
 
     def _world_unit(self):
         """World units per metre: an export through FBX can leave the whole rig scaled by 100."""
@@ -82,11 +82,10 @@ class Glb:
             out /= float(np.iinfo(TYPES[acc["componentType"]]).max)
         return out
 
-    def _read_animations(self, stem):
-        """Return {clip: {(node, path): (times, values, interpolation)}} for every animation."""
+    def _read_animations(self):
+        """Return {clip: {(node, path): (times, values, interpolation)}}; an animation without a name is animation_<n>."""
         clips = {}
-        listed = self.doc.get("animations", [])
-        for number, anim in enumerate(listed):
+        for number, anim in enumerate(self.doc.get("animations", [])):
             tracks = {}
             for channel in anim["channels"]:
                 sampler = anim["samplers"][channel["sampler"]]
@@ -97,8 +96,7 @@ class Glb:
                 times = self.accessor(sampler["input"])[:, 0]
                 values = self.accessor(sampler["output"])
                 tracks[(target["node"], target["path"])] = (times, values, interpolation)
-            name = anim.get("name") or (stem if len(listed) == 1 else "%s_%d" % (stem, number))
-            clips[name] = tracks
+            clips[anim.get("name") or "animation_%d" % number] = tracks
         return clips
 
     def local_pose(self, tracks, times):

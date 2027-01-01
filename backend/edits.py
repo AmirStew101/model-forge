@@ -6,9 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from backend.ai import AiEdit, read_text, workspace_of
-from backend.checker import Checker, merge_faults
+from backend.checker import Checker
+from backend.checker_report import merge_faults
 from backend.clip_edit import ClipEdit, Parts
 from backend.common import WORKSPACE, ForgeError, write_json
+from backend.events_edit import EventsEdit
+from backend.fault_fix import FaultFixes
 from backend.jobs import JobRunner
 from backend.library import Library
 from backend.model_edit import ModelEdit
@@ -21,6 +24,17 @@ KINDS = (AiEdit.kind, RetimeEdit.kind)
 REPORT_LENGTH = 100_000
 WORK_PREFIX = ".edit-"
 NO_FAULTS: dict[str, Any] = {"ran": False, "clips": {}, "accepted": {}}
+
+
+def hand_edit(parts: Parts, model_id: str, clip: str, kind: str, values: dict[str, Any]) -> ClipEdit:
+    """An edit made by hand, from what the page sent for its kind."""
+    if kind == "retime":
+        return RetimeEdit(parts, model_id, clip, values.get("anchors"))
+    if kind == "pose":
+        return PoseEdit(parts, model_id, clip, values.get("changes"), values.get("span"))
+    if kind == "events":
+        return EventsEdit(parts, model_id, clip, values.get("events"))
+    raise ForgeError(f"There is no edit of the kind {kind}.")
 
 
 class Edits:
@@ -62,14 +76,9 @@ class Edits:
 
     def edit(self, model_id: str, version: int, clip: str, kind: str, values: dict[str, Any]) -> str:
         """Queue an edit made by hand on a clip of the current version and return the id of the job."""
-        if kind not in ("retime", "pose"):
-            raise ForgeError(f"There is no edit of the kind {kind}.")
         with self._lock:
             self._refuse_unless_free(model_id)
-            if kind == "retime":
-                edit: ClipEdit = RetimeEdit(self._parts, model_id, clip, values["anchors"])
-            else:
-                edit = PoseEdit(self._parts, model_id, clip, values["changes"], values["span"])
+            edit = hand_edit(self._parts, model_id, clip, kind, values)
             if version != edit.number:
                 raise ForgeError(f"Only the current version, {edit.number}, can be edited.")
             return self._queue(edit)
@@ -91,13 +100,15 @@ class Edits:
             "report": read_text(library.version_folder(model_id, number) / "report.md", REPORT_LENGTH),
             "put_back": info["put_back"],
             "remarks": info["remarks"],
-            "faults": self._parts.checker.results(model_id, number),
+            "faults": self._parts.checker.faults.shown(model_id, number),
         }
 
     def accept(self, model_id: str) -> None:
         """Make the result current; the note it came from, if any, is done."""
         self.refuse_while_working(model_id)
-        info = self._parts.library.info(model_id, self._parts.library.accept_pending(model_id))
+        number = self._parts.library.accept_pending(model_id)
+        info = self._parts.library.info(model_id, number)
+        self._parts.checker.faults.settle(model_id, number, list(self._parts.checker.results(model_id, number)["clips"]))
         if info["note"] is not None:
             self._parts.notes.follow_job(model_id, info["note"], "done", "accepted")
             workspace_of(self._parts, model_id).drop_large_files(info["ai_job"])
@@ -127,6 +138,12 @@ class Edits:
         if self._parts.jobs.busy_with(model_id, KINDS):
             raise ForgeError("An edit of this model is being made. Wait for it or cancel it.", 409)
 
+    def plan_fix(self, model_id: str, version: int, clip: str, fault: str) -> str:
+        """Queue the working out of a fix for a fault of the current version and return the id of the job."""
+        with self._lock:
+            self._refuse_unless_free(model_id)
+            return FaultFixes(self._parts, hand_edit).start(model_id, version, clip, fault)
+
     def remove_workspace(self, model_id: str) -> None:
         """Delete the AI's folder of a model that was removed."""
         workspace_of(self._parts, model_id).remove()
@@ -140,8 +157,9 @@ class Edits:
             raise ForgeError("A result is waiting. Accept or reject it first.", 409)
 
     def _queue(self, edit: ClipEdit) -> str:
-        """Queue an edit and return the id of its job. Every kind of edit needs Blender."""
-        self._parts.settings.blender()
+        """Queue an edit and return the id of its job. Almost every kind of edit needs Blender."""
+        if edit.needs_blender:
+            self._parts.settings.blender()
         def work(jobs: JobRunner, job_id: str) -> dict[str, Any]:
             """Make the edit when its turn comes, and tell it when that fails."""
             try:
@@ -175,10 +193,10 @@ class Edits:
         return {"version": version, "base": edit.number, "clip": edit.clip, **found}
 
     def _check(self, job_id: str, edit: ClipEdit, own: Path, remarks: list[str]) -> dict[str, Any]:
-        """Run the checker on the clip; when it cannot run, that is noted and the result is kept."""
-        if edit.clip is None or not edit.record["source"]["checker_config"]:
-            return NO_FAULTS
+        """Run the checker on the clip, if there is anything to check; when it cannot run, that is noted and the result kept."""
         glb, events = own / "model.glb", own / "events.json"
+        if edit.clip is None or self._parts.checker.has_nothing_to_check(edit.model_id, glb):
+            return NO_FAULTS
         try:
             return merge_faults(NO_FAULTS, self._parts.checker.measure(job_id, edit.model_id, glb, events, [edit.clip]))
         except ForgeError as error:

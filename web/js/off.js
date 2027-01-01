@@ -1,8 +1,9 @@
 // Why a control cannot be used right now, as the sentence its description shows. Null means it can be used.
 
 import {isPending, otherVersions} from "./actions.js";
-import {kindBones} from "./parts.js";
-import {activePose, activeRetime, isActive, modelJob, ownClip, state, versionEntry} from "./state.js";
+import {nextStep} from "./history.js";
+import {kindBones, partsAbove, topParts, withPartsBelow} from "./parts.js";
+import {activePose, activeRetime, isActive, isApplying, modelJob, ownClip, pickedFault, state, versionEntry} from "./state.js";
 import {KIND_WORDS, OFF, TIPS} from "./tips_text.js";
 
 /** Why the open model cannot be changed: a job is changing it, or a result waits. */
@@ -13,6 +14,9 @@ export function heldReason() {
 	const job = modelJob();
 	if (job) {
 		return job.kind === "ai" ? OFF.ai_working : OFF.edit_working;
+	}
+	if (isApplying()) {
+		return OFF.edit_working;
 	}
 	return state.pending ? OFF.result_waits(state.pending.version) : null;
 }
@@ -48,8 +52,11 @@ export function clipReason() {
 	return state.clipName === null ? OFF.no_clip : null;
 }
 
-/** Why the selected clip cannot be edited by hand. `control` is the name of the control that asks. */
-export function editReason(control) {
+/**
+ * Why the selected clip cannot be edited by hand. `control` is the name of the control that asks, and `needsBlender` whether
+ * Blender makes its edit.
+ */
+export function editReason(control, needsBlender = true) {
 	const reason = clipReason() ?? heldReason();
 	if (reason) {
 		return reason;
@@ -57,7 +64,19 @@ export function editReason(control) {
 	if (state.version !== state.model.current) {
 		return OFF.other_version(control, state.version, state.model.current);
 	}
-	return (ownClip() ? null : OFF.clip_missing) ?? (findMissing("blender") ? OFF.no_blender : null);
+	return (ownClip() ? null : OFF.clip_missing) ?? (needsBlender && findMissing("blender") ? OFF.no_blender : null);
+}
+
+/** Why a fault cannot be fixed now. A change of the events alone is made without Blender. */
+export function fixReason(fault) {
+	return editReason("Fix", fault.fix !== "events")
+		?? (activePose() ? OFF.pose_waits : null)
+		?? (activeRetime() ? OFF.retime_waits : null);
+}
+
+/** Why a switch of the view cannot be used. */
+export function switchReason(name) {
+	return name === "faultView" && pickedFault() === null ? OFF.no_fault : null;
 }
 
 /** Why the clip cannot be retimed. */
@@ -65,33 +84,72 @@ export function retimeReason() {
 	return editReason(TIPS.retime.name) ?? (activePose() ? OFF.pose_waits : null);
 }
 
-/** Why the selected parts cannot be posed. A clip that moves only some bones takes no others. */
-export function poseReason() {
+/**
+ * Why these parts cannot be posed. A clip that moves only some bones takes no others; of the parts only the top ones
+ * count, because the rest are carried along and not changed themselves.
+ */
+export function poseReason(parts = state.parts) {
 	const reason = editReason(TIPS.pose.name) ?? (activeRetime() ? OFF.retime_waits : null);
 	if (reason) {
 		return reason;
 	}
-	if (state.parts.length === 0) {
+	if (parts.length === 0) {
 		return OFF.no_part;
 	}
 	if (state.rig === null) {
 		return OFF.loading;
+	}
+	const known = new Set(state.rig.bones.map((bone) => bone.name));
+	const unknown = parts.filter((part) => !known.has(part));
+	if (unknown.length > 0) {
+		// While comparing, a click on the other version's model can select these.
+		return OFF.not_in_version(unknown, state.version);
 	}
 	const {kind, name} = ownClip();
 	if (!KIND_WORDS[kind]) {
 		return null;
 	}
 	const belonging = kindBones(kind);
-	const outside = state.parts.filter((part) => !belonging.has(part) && !state.rig.keyed[name]?.includes(part));
+	const outside = topParts(parts).filter((part) => !belonging.has(part) && !state.rig.keyed[name]?.includes(part));
 	return outside.length === 0 ? null : OFF.outside_kind(name, KIND_WORDS[kind], outside);
 }
 
-/** Why the checks cannot run. */
-export function checkReason() {
-	if (state.model === null) {
-		return OFF.no_model;
+/** Why a prop cannot be placed by hand: the version in view does not have its bone. */
+export function placeReason(prop) {
+	if (!state.rig) {
+		return OFF.loading;
 	}
-	return state.model.source.checker_config ? null : OFF.no_checker;
+	return state.rig.bones.some(({name}) => name === prop.bone) ? null : OFF.prop_without_bone(prop.bone, state.version);
+}
+
+/** Why the parts below these cannot be selected with them. */
+export function belowReason(parts = state.parts) {
+	if (parts.length === 0) {
+		return OFF.no_part;
+	}
+	return withPartsBelow(parts).length === parts.length ? OFF.none_below : null;
+}
+
+/** Why the parts above these cannot be selected. */
+export function aboveReason(parts = state.parts) {
+	if (parts.length === 0) {
+		return OFF.no_part;
+	}
+	return partsAbove(parts).length === 0 ? OFF.none_above : null;
+}
+
+/** Why the last step cannot be undone, or with `isRedo` brought again. A change that is being applied is held. */
+export function historyReason(isRedo = false) {
+	const step = nextStep(isRedo);
+	if (!step) {
+		return isRedo ? OFF.nothing_undone : OFF.nothing_done;
+	}
+	return "pose" in step.after || "retime" in step.after ? heldReason() : null;
+}
+
+/** Why the checks cannot run. A model without a checker config is checked with general limits. */
+export function checkReason() {
+	return state.model === null ? OFF.no_model : null;
 }
 
 /** Why the file the model came from cannot be looked at again. */

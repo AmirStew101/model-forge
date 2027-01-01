@@ -23,8 +23,8 @@ class RetimeEdit(ClipEdit):
         self.map = TimeMap(anchors)
         self.fps = self.info["fps"]
         described = read_events(self.events)["clips"] if self.events else {}
-        last = next(entry["frames"] for entry in self.info["clips"] if entry["name"] == clip)
-        self.summary = describe_retime(described.get(clip, {}), self.map, self.fps, last)
+        self.last = next(entry["frames"] for entry in self.info["clips"] if entry["name"] == clip)
+        self.summary = describe_retime(described.get(clip, {}), self.map, self.fps, self.last)
         self.title = f"Retime {clip} on {self.record['name']}"
         self.label = f"Retime: {clip}"
         self.job_details = {"clip": clip, "summary": self.summary}
@@ -36,10 +36,14 @@ class RetimeEdit(ClipEdit):
         jobs.step("Applying")
         retime_blend(jobs, self.blender, base, self.glb, self.fps, own / "model.blend", self.clip, self.map.anchors)
         jobs.step("Taking the clip")
+        edit = {"kind": "retime", "anchors": self.map.anchors, "summary": self.summary}
+        return {"note": None, "edit": edit, "put_back": [], "remarks": self.deliver(own)}
+
+    def deliver(self, own: Path) -> list[str]:
+        """Move the delivered clip's own keys and its events by the map."""
         turns = [old / self.fps for old, _new in self.map.anchors]
         retime_clip(self.glb, self.clip, lambda times: self.map.seconds(times, self.fps), turns, own / "model.glb")
-        edit = {"kind": "retime", "anchors": self.map.anchors, "summary": self.summary}
-        return {"note": None, "edit": edit, "put_back": [], "remarks": self._retime_events(own)}
+        return self._retime_events(own)
 
     def _retime_events(self, own: Path) -> list[str]:
         """Write the new version's events file, in which only this clip's entry differs, and return the remarks."""
@@ -50,7 +54,7 @@ class RetimeEdit(ClipEdit):
             shutil.copyfile(self.events, own / "events.json")
             return []
         end = self.clip_end(own / "model.glb")
-        entry, remarks = retime_entry(events["clips"][self.clip], self.map, self.fps, end)
+        entry, remarks = retime_entry(events["clips"][self.clip], self.map, self.fps, self.last, end)
         pointing = pointing_clips(events["clips"], self.clip, self.map)
         if pointing:
             remarks.append(f"These clips name a frame of this one that has moved: {', '.join(pointing)}.")

@@ -38,6 +38,16 @@ def is_skinned_to(item: bpy.types.Object, rig: bpy.types.Object) -> bool:
     return any(modifier.type == "ARMATURE" and modifier.object == rig for modifier in item.modifiers)
 
 
+def model_meshes(rig: bpy.types.Object) -> list[bpy.types.Object]:
+    """Return the meshes an armature deforms that belong to the model: the ones that are shown.
+
+    A hidden mesh on the same armature, such as an older copy of the body, is not part of the model. When every
+    mesh the armature deforms is hidden, all of them are the model.
+    """
+    deformed = [item for item in bpy.context.view_layer.objects if is_skinned_to(item, rig)]
+    return [item for item in deformed if item.visible_get()] or deformed
+
+
 @contextmanager
 def only_selected(items: list[bpy.types.Object]) -> Iterator[None]:
     """Select just these objects for the length of the body. Hidden ones are shown meanwhile."""
@@ -177,7 +187,7 @@ def export_glb(
     trim_to_keyed: bool = True,
     samples_per_frame: int = 1,
 ) -> dict[str, Any]:
-    """Write the armature, the meshes it deforms and its actions as one GLB, with the pipeline's settings.
+    """Write the armature, the model's meshes on it and its actions as one GLB, with the pipeline's settings.
 
     `shape_keys` true also writes the movement of shape keys, which the pipeline's settings leave out.
     `trim_to_keyed` leaves out the bone channels an action does not key, so that clips can be layered. One that a
@@ -187,7 +197,7 @@ def export_glb(
     target = output_file(path, ".glb")
     rig = find_armature(armature)
     names = wanted_actions(actions)
-    meshes = [item for item in bpy.context.view_layer.objects if is_skinned_to(item, rig)]
+    meshes = model_meshes(rig)
     left_out = [item.name for item in bpy.context.view_layer.objects if item.type == "MESH" and item not in meshes]
     if samples_per_frame not in (1, 2, 4):
         raise CommandError("samples_per_frame must be 1, 2 or 4.")

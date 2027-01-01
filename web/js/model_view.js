@@ -3,9 +3,12 @@
 import * as THREE from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {BalanceOverlay} from "./balance_overlay.js";
+import {FaultOverlay} from "./fault_overlay.js";
 import {BACKGROUND_HUE, BACKGROUND_SATURATION} from "./look.js";
+import {nameInFile} from "./node_names.js";
 import {PartTint} from "./part_tint.js";
 import {preparePicking} from "./picker.js";
+import {readRows} from "./place.js";
 import {changeBone} from "./pose_rule.js";
 import {Surface} from "./surface.js";
 
@@ -61,7 +64,8 @@ function addFloor(scene) {
 
 /** Largest distance over the floor between a bone's first place and any other in a set of clips, in meters. */
 function boneTravel(bone, clips) {
-	const scale = bone.parent.getWorldScale(new THREE.Vector3()).x;
+	// A mirrored parent has a negative size across, and a distance has none.
+	const scale = Math.abs(bone.parent.getWorldScale(new THREE.Vector3()).x);
 	const turn = bone.parent.getWorldQuaternion(new THREE.Quaternion());
 	const point = new THREE.Vector3();
 	let farthest = 0;
@@ -89,11 +93,6 @@ function findCarrier(root, clips) {
 		}
 	});
 	return bones.find((bone) => boneTravel(bone, clips) > LEAST_TRAVEL) ?? bones[0] ?? null;
-}
-
-/** Name a node has in the GLB. */
-function nameInFile(node) {
-	return node.userData.name ?? node.name;
 }
 
 /** A version's model, ready to be posed and drawn. */
@@ -136,9 +135,16 @@ export class ModelView {
 				this.bones.set(nameInFile(object), object);
 			}
 		});
+		/** How each bone stands at rest, by name: {quaternion} in its parent, and {turned, at} in the scene. */
+		this.rest = new Map([...this.bones].map(([name, bone]) => [name, {
+			quaternion: bone.quaternion.clone(),
+			turned: bone.getWorldQuaternion(new THREE.Quaternion()),
+			at: bone.getWorldPosition(new THREE.Vector3()),
+		}]));
 		this.tint = new PartTint(this.meshes);
 		this.surface = new Surface([...new Set(this.meshes.flatMap((mesh) => mesh.material))]);
 		this.balance = new BalanceOverlay(this.scene);
+		this.faultMarks = new FaultOverlay(this);
 		preparePicking(this.meshes);
 
 		/** The selected bones, and lines along them. */
@@ -207,10 +213,17 @@ export class ModelView {
 		this.drawParts();
 	}
 
-	/** Show these parts as selected: skin in color, bones as lines. A `meshName` colors that whole mesh instead. */
-	setParts(names, meshName) {
-		this.selected = names.map((name) => this.bones.get(name)).filter(Boolean);
-		if (meshName === null) {
+	/**
+	 * Show these parts as selected: skin in color, bones as lines. A `meshName` colors that whole mesh instead, and
+	 * `atFault` are parts whose skin takes the color of a fault in place of the selected ones, or null.
+	 */
+	setParts(names, meshName, atFault = null) {
+		const bonesOf = (parts) => parts.map((name) => this.bones.get(name)).filter(Boolean);
+		this.selected = bonesOf(names);
+		if (atFault) {
+			this.tint.show(new Set(bonesOf(atFault)), true);
+		}
+		else if (meshName === null) {
 			this.tint.show(new Set(this.selected));
 		}
 		else {
@@ -248,21 +261,32 @@ export class ModelView {
 	}
 
 	/**
-	 * What the model is made of, for the rest of the page: {bones: [{name, parent}], keyed: {<clip>: [names]}, scale}.
+	 * What the model is made of, for the rest of the page: {bones: [{name, parent}], keyed: {<clip>: [names]}, scale,
+	 * mirrored}. `scale` is the meters in one unit, and `mirrored` whether the bones are turned inside out.
 	 */
 	describeRig() {
 		const names = new Map([...this.bones].map(([name, bone]) => [bone.name, name]));
-		const bones = [...this.bones].map(([name, bone]) => ({name, parent: names.get(bone.parent.name) ?? null}));
+		/** The nearest bone above one, past nodes between them that are no bones, or null at the top. */
+		const parentOf = (bone) => {
+			let above = bone.parent;
+			while (above && !above.isBone) {
+				above = above.parent;
+			}
+			return above ? names.get(above.name) ?? null : null;
+		};
+		const bones = [...this.bones].map(([name, bone]) => ({name, parent: parentOf(bone)}));
 		const keyed = {};
 		for (const [clipName, clip] of this.clips) {
 			const nodes = clip.tracks.map((track) => names.get(track.name.slice(0, track.name.lastIndexOf("."))));
 			keyed[clipName] = [...new Set(nodes)].filter(Boolean);
 		}
 		const [first] = this.bones.values();
-		return {bones, keyed, scale: first ? first.parent.getWorldScale(new THREE.Vector3()).x : 1};
+		// Of a space that is turned inside out, three.js gives the size across as less than nothing.
+		const across = first ? first.parent.getWorldScale(new THREE.Vector3()).x : 1;
+		return {bones, keyed, scale: Math.abs(across), mirrored: across < 0};
 	}
 
-	/** Name of a bone of the model's skins by its number, as pickBone gives it, or null for a model without a skin. */
+	/** Name of a bone of the model's skins by its number, as pickThing gives it, or null for a model without a skin. */
 	boneByNumber(number) {
 		const skinned = this.meshes.find((mesh) => mesh.isSkinnedMesh);
 		return skinned ? nameInFile(skinned.skeleton.bones[number]) : null;
@@ -303,7 +327,8 @@ export class ModelView {
 			if (copy) {
 				const holder = new THREE.Group();
 				holder.matrixAutoUpdate = false;
-				holder.matrix.set(...prop.matrix.flat());
+				holder.matrix.copy(readRows(prop.matrix));
+				holder.userData = {file: prop.file, bone: prop.bone};
 				holder.add(copy);
 				bone.add(holder);
 				this.props.set(prop.id, holder);
@@ -311,7 +336,23 @@ export class ModelView {
 		}
 	}
 
-	/** Take all props off again, after they were changed or before the model goes. Their shapes are shared and stay. */
+	/** Bring the props that hang here in step with what they are now. One with another file or bone is taken off. */
+	followProps(props) {
+		const now = new Map(props.map((prop) => [prop.id, prop]));
+		for (const [id, holder] of this.props) {
+			const prop = now.get(id);
+			if (prop?.file === holder.userData.file && prop.bone === holder.userData.bone) {
+				holder.matrix.copy(readRows(prop.matrix));
+				holder.matrixWorldNeedsUpdate = true;
+			}
+			else {
+				holder.removeFromParent();
+				this.props.delete(id);
+			}
+		}
+	}
+
+	/** Take all props off again before the model goes. Their shapes are shared and stay. */
 	dropProps() {
 		this.props.forEach((holder) => holder.removeFromParent());
 		this.props.clear();
@@ -343,6 +384,7 @@ export class ModelView {
 	/** Free everything the model holds on the graphics card. */
 	dispose() {
 		this.dropProps();
+		this.faultMarks.dispose();
 		// Clay has taken the textures off the materials, and they have to be there to be freed.
 		this.surface.show({clay: false, wireframe: false});
 		this.mixer.stopAllAction();

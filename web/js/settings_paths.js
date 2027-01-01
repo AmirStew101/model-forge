@@ -9,11 +9,11 @@ const PATHS = {
 	ai_workspace_root: {want: "folder", title: "Choose the AI’s work folder", missing: "path_first_use"},
 };
 
-/** What does not work while a setting is empty and nothing was found for it. */
+/** What it means that a setting is empty and nothing was found for it. */
 export const UNSET = {
 	blender: "Without Blender you can look, compare and take notes, but not edit, audit or bring in other kinds of file.",
-	checker_dir: "Without it Run checks is off.",
-	modeling_scripts_dir: "Without it the audit is off.",
+	checker_dir: "The checker that comes with the app is used.",
+	modeling_scripts_dir: "The scripts that come with the app are used.",
 	game_dir: "Without it Send to game is off.",
 };
 

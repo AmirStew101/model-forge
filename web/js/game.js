@@ -26,21 +26,57 @@ export function describePlan(plan) {
 	return [...plan.files.map(describeFile), command];
 }
 
+/** The lines that say why the version's events stay behind: they are the game's own calls, or nobody said where they go. */
+const CALLS_STAY = "The events are not sent: moments you moved with Retime have to be moved in the game’s own file.";
+const NO_PLACE = "The events file is not sent, because it has no place in the game yet. Set “Events file goes to” in Settings, on the "
+	+ "“Send to game” tab.";
+
+/** The line about events that stay behind, as showQuestion takes it, or null when they are sent or there are none. */
+function eventsRemark(plan) {
+	if (!plan.events_not_sent) {
+		return null;
+	}
+	return plan.events_from_calls ? {text: CALLS_STAY, tipName: "send_no_events"} : {text: NO_PLACE, tipName: "game_events_to"};
+}
+
 /** Show exactly what sending a version would write and run, and send it only after a click there. */
 export async function askToSend(version = state.model.current) {
 	const {id} = state.model;
-	const plan = await api.previewSend(id, version);
+	showPlan(id, await api.previewSend(id, version));
+}
+
+/** Show the preview of a send and ask. `lead` is said before it. */
+function showPlan(id, plan, lead = "") {
 	showQuestion({
+		modelId: id,
 		title: `Send version ${plan.version} to the game`,
-		text: "These files are written into the game folder. Copies of the ones they replace are kept for a week.",
+		text: `${lead}These files are written into the game folder. Copies of the ones they replace are kept for a week.`,
 		lines: describePlan(plan),
+		remark: eventsRemark(plan),
 		action: "Send",
 		tipName: "send_confirm",
-		run: async () => {
-			const {job} = await api.sendToGame(id, plan.version);
-			await followJob(job);
-		},
+		run: () => send(id, plan),
 	});
+}
+
+/** Send what a preview showed. When it is no longer what would be done, what would be done now is shown instead. */
+async function send(id, plan) {
+	let job;
+	try {
+		({job} = await api.sendToGame(id, plan.version, plan.plan));
+	}
+	catch (error) {
+		const now = error.status === 409 ? await api.previewSend(id, plan.version) : null;
+		if (now === null || now.plan === plan.plan) {
+			throw error;
+		}
+		// The question may have been left meanwhile, and then nobody waits for another.
+		if (isDialogOpen()) {
+			showPlan(id, now, "This has changed since it was shown, so nothing was sent. It is now as follows. ");
+		}
+		return;
+	}
+	await followJob(job);
 }
 
 /** Say how sending went: in one line when it worked, and with everything that is known when it did not. */

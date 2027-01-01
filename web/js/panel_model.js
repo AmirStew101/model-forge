@@ -8,6 +8,7 @@ import {auditMenu} from "./menus.js";
 import {auditReason} from "./off.js";
 import {buildNoteList} from "./panel_notes.js";
 import {showSettings} from "./settings_dialog.js";
+import {afterPress} from "./redraw.js";
 import {guarded, setState, state, watch} from "./state.js";
 import {TIPS} from "./tips_text.js";
 
@@ -137,6 +138,7 @@ export function buildModelTab(root) {
 		found.replaceChildren(...(audit?.ran ? buildAudit(audit) : []));
 	}
 
-	watch(["audit", "tintMesh", "model", "jobs", "setup"], draw);
+	// The jobs change every few seconds while one runs, also under a press.
+	watch(["audit", "tintMesh", "model", "jobs", "setup"], () => afterPress(draw));
 	draw();
 }

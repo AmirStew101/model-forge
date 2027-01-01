@@ -21,6 +21,14 @@ export function poseWeight(span, frame) {
 	return share * share * (3 - 2 * share);
 }
 
+/** The frame nearest to `now` at which a change shows in full. */
+export function fullFrame({mode, frame, start, end}, now) {
+	if (mode === "clip") {
+		return now;
+	}
+	return mode === "frame" ? frame : Math.min(end, Math.max(start, now));
+}
+
 /** Add a change to a bone that stands in the clip's own pose. A change is {rotation?: [x,y,z,w], translation?: [x,y,z]}. */
 export function changeBone(bone, {rotation, translation}, weight) {
 	if (rotation) {

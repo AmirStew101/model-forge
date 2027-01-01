@@ -62,16 +62,19 @@ function versionPath(modelId, version) {
 export const listModels = () => request("GET", "/models");
 
 /**
- * Add a model. `fields` is {name, glb, blend?, events?, checker_config?} with absolute paths. Returns the model, or
- * {job} when `glb` names a file that Blender has to bring in first.
+ * Add a model. `fields` is {name, glb, blend, events, checker_config} with absolute paths, and "" for a file the model is
+ * to have none of. Returns the model, or {job} when `glb` names a file that Blender has to bring in first.
  */
 export const addModel = (fields) => request("POST", "/models", fields);
+
+/** Read which files lie beside a model's file: {blend, events, checker_config, physics_config}, each a path or null. */
+export const filesBeside = (glb) => request("GET", `/beside?${new URLSearchParams({glb})}`);
 
 /** Read one model with its versions. */
 export const getModel = (modelId) => request("GET", modelPath(modelId));
 
 /**
- * Change a model's {current?, name?, budgets?, test_poses?, game?} or one of its files. Returns the model. An app that does
+ * Change a model's {current?, name?, budgets?, test_poses?, game?, props_folder?} or one of its files. Returns the model. An app that does
  * not know a field leaves it out without a word, so the answer has to have it.
  */
 export async function updateModel(modelId, fields) {
@@ -88,7 +91,7 @@ export const refreshModel = (modelId) => request("POST", `${modelPath(modelId)}/
 /** Add a version from any file. `fields` is {glb, events?, label?} with absolute paths. Returns {version}. */
 export const addVersion = (modelId, fields) => request("POST", `${modelPath(modelId)}/versions`, fields);
 
-/** Read the clips of a version. Returns {fps, clips}. */
+/** Read the clips of a version. Returns {fps, clips, bone_sets, parts, limbs, events_unmatched}. */
 export const getClips = (modelId, version) => request("GET", `${versionPath(modelId, version)}/clips`);
 
 /** Compare a version with another one. Returns {same, changed, added, removed}, seen from `version`. */
@@ -120,8 +123,31 @@ export const doAiStep = (provider, step) => (
 	request("POST", `/ai/${encodeURIComponent(provider)}/steps/${encodeURIComponent(step)}`)
 );
 
-/** Read the checker's faults of a version. Returns {ran, checked, clips, accepted}. */
+/**
+ * Read the checker's faults of a version. Returns {ran, checked, clips, ignored, accepted}, the last three by clip: open
+ * faults, those the user ignores, and those the checker config allows. A fault is {id, check, what, text, unit, parts, frame,
+ * frames, value?, limit?, range, series?, floor?, path?, fix}; `range` is [lowest, highest] or null, `series` the value over
+ * the clip, and `fix` says whether the app may know a change that removes it.
+ */
 export const getFaults = (modelId, version) => request("GET", `${versionPath(modelId, version)}/faults`);
+
+/** Ignore a fault of a clip, for the model as a whole. Returns the version's faults. */
+export const ignoreFault = (modelId, version, clip, fault) => (
+	request("POST", `${versionPath(modelId, version)}/faults/ignore`, {clip, fault})
+);
+
+/** List an ignored fault with the others again. Returns the version's faults. */
+export const unignoreFault = (modelId, version, clip, fault) => (
+	request("POST", `${versionPath(modelId, version)}/faults/unignore`, {clip, fault})
+);
+
+/**
+ * Work out a change that removes a fault and try it out. Returns {job}, whose result is {edit, lines, checked, reason}: the
+ * rest of what sendEdit takes and the change in words, or null and why there is none.
+ */
+export const planFix = (modelId, version, clip, fault) => (
+	request("POST", `${versionPath(modelId, version)}/faults/fix`, {clip, fault})
+);
 
 /** Read every note of a model, whatever its version. */
 export const listNotes = (modelId) => request("GET", `${modelPath(modelId)}/notes`);
@@ -150,7 +176,7 @@ export const sendNote = (modelId, noteId, acceptLosses) => {
 
 /**
  * Apply an edit made by hand. `fields` is {version, clip, kind: "retime", anchors} or
- * {version, clip, kind: "pose", changes, span}. Returns {job}.
+ * {version, clip, kind: "pose", changes, span}, or {version, clip, kind: "events", events} as planFix gives it. Returns {job}.
  */
 export const sendEdit = (modelId, fields) => request("POST", `${modelPath(modelId)}/edits`, fields);
 
@@ -193,15 +219,23 @@ export const listFolder = (choice) => request("GET", `/browse?${new URLSearchPar
 /** List a model's props. */
 export const listProps = (modelId) => request("GET", `${modelPath(modelId)}/props`);
 
+/**
+ * Look for a model's props where the app looks by itself and in the folder given for it. Returns {placed, beside, folder, more}:
+ * `placed` has {thing, glb, bones, added} for what the events file puts on bones, with null for a file that was not found,
+ * `beside` has {name, glb} for what nothing places, `folder` is the folder given, or null, and `more` says that a folder has
+ * more files than were looked at.
+ */
+export const findProps = (modelId) => request("GET", `${modelPath(modelId)}/props/found`);
+
 /** Add a prop. `fields` is {name, glb, bone, matrix?, group?}. */
 export const addProp = (modelId, fields) => request("POST", `${modelPath(modelId)}/props`, fields);
 
-/** Make the props the events file places, from {<name>: <GLB path>}. */
+/** Make the props the events file places, from {<name>: <GLB path>}, or without that from every file that was found. */
 export const addPropsFromEvents = (modelId, files) => (
 	request("POST", `${modelPath(modelId)}/props/from_events`, {files})
 );
 
-/** Change a prop's {name?, bone?, group?}. */
+/** Change a prop's {name?, bone?, group?, matrix?}. */
 export const changeProp = (modelId, propId, fields) => (
 	request("PATCH", `${modelPath(modelId)}/props/${encodeURIComponent(propId)}`, fields)
 );
@@ -230,8 +264,11 @@ export const getAudit = (modelId, version) => request("GET", `${versionPath(mode
 /** Read what sending a version to the game would write and run. */
 export const previewSend = (modelId, version) => request("GET", `${modelPath(modelId)}/send/preview?version=${version}`);
 
-/** Send a version to the game. Returns {job}. */
-export const sendToGame = (modelId, version) => request("POST", `${modelPath(modelId)}/send`, {version});
+/**
+ * Send a version to the game. `plan` is the text of the preview that was looked at; when sending would now do anything
+ * else, the error has the status 409. Returns {job}.
+ */
+export const sendToGame = (modelId, version, plan) => request("POST", `${modelPath(modelId)}/send`, {version, plan});
 
 /** Read one job, with its result when it is done. */
 export const getJob = (jobId) => request("GET", `/jobs/${encodeURIComponent(jobId)}`);

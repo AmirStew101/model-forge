@@ -31,6 +31,8 @@ export async function cancelJob(job) {
 export async function takeJob(job) {
 	if (job.status === "done") {
 		await openModel(state.model.id, {...currentPlace(), result: true});
+		// A result is a new version, which the list of models counts.
+		await loadModels();
 	}
 	else {
 		await reloadNotes();

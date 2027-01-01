@@ -36,21 +36,48 @@ function fill({dataset}) {
 	].filter(Boolean));
 }
 
-/**
- * Find a place for the bubble beside a control: under it, over it, or at its right or left, whichever first has the
- * room. Returns {left, top}, or null when it would cover the control everywhere.
- */
-function findPlace(box, width, height) {
+/** What a person chooses from: an open menu, the open list of a field, and the list that the described thing is in. */
+const CHOICES = ".menu, .search-list";
+const LISTS = "[role='listbox'], [role='tablist']";
+
+/** The boxes that a description of `element` must leave free besides the element: what is chosen from or typed into now. */
+function busyBoxes(element) {
+	const {activeElement} = document;
+	const busy = [...document.querySelectorAll(CHOICES), element.closest(LISTS)];
+	if (activeElement?.matches("input:not([type='checkbox'], [type='range']), textarea, select")) {
+		busy.push(activeElement);
+	}
+	return busy.filter((entry) => entry?.checkVisibility()).map((entry) => entry.getBoundingClientRect());
+}
+
+/** The places right beside a box: under it, over it, at its right and at its left, in line with `box` and in the window. */
+function placesBeside(beside, box, width, height) {
 	const fitX = (left) => Math.max(GAP, Math.min(left, innerWidth - width - GAP));
 	const fitY = (top) => Math.max(GAP, Math.min(top, innerHeight - height - GAP));
-	const places = [
-		{left: fitX(box.left), top: box.bottom + GAP},
-		{left: fitX(box.left), top: box.top - GAP - height},
-		{left: box.right + GAP, top: fitY(box.top)},
-		{left: box.left - GAP - width, top: fitY(box.top)},
-	];
-	return places.find(({left, top}) => (
-		left >= 0 && top >= 0 && left + width <= innerWidth && top + height <= innerHeight
+	return {
+		under: {left: fitX(box.left), top: beside.bottom + GAP},
+		over: {left: fitX(box.left), top: beside.top - GAP - height},
+		right: {left: beside.right + GAP, top: fitY(box.top)},
+		left: {left: beside.left - GAP - width, top: fitY(box.top)},
+	};
+}
+
+/**
+ * Find a place for the bubble beside the control at `box`, or else beside one of the `busy` boxes, whichever first has the
+ * room. Returns {left, top}, or null when it would cover the control or a busy box everywhere.
+ */
+function findPlace(box, busy, width, height) {
+	const near = placesBeside(box, box, width, height);
+	const places = [near.under, near.over, near.right, near.left];
+	for (const beside of busy) {
+		const around = placesBeside(beside, box, width, height);
+		places.push(around.right, around.left, around.under, around.over);
+	}
+	const isFree = ({left, top}) => [box, ...busy].every((other) => (
+		left >= other.right || left + width <= other.left || top >= other.bottom || top + height <= other.top
+	));
+	return places.find((place) => (
+		place.left >= 0 && place.top >= 0 && place.left + width <= innerWidth && place.top + height <= innerHeight && isFree(place)
 	)) ?? null;
 }
 
@@ -61,7 +88,14 @@ function open() {
 	}
 	fill(target);
 	bubble.hidden = false;
-	const place = findPlace(target.getBoundingClientRect(), bubble.offsetWidth, bubble.offsetHeight);
+	settle();
+}
+
+/** Put the open bubble where it covers nothing that matters, or hide it when there is no such place. */
+function settle() {
+	// A bubble at the window's edge would be measured narrower than it gets.
+	Object.assign(bubble.style, {left: "0px", top: "0px"});
+	const place = findPlace(target.getBoundingClientRect(), busyBoxes(target), bubble.offsetWidth, bubble.offsetHeight);
 	if (place === null) {
 		bubble.hidden = true;
 		return;
@@ -112,6 +146,14 @@ export function buildTips() {
 		}
 	});
 	document.addEventListener("pointerdown", closeTip, true);
+	// A key can open the list of a field that the pointer rests on, and typing changes how long it is.
+	for (const name of ["keyup", "input"]) {
+		document.addEventListener(name, () => {
+			if (!bubble.hidden && target?.isConnected) {
+				settle();
+			}
+		});
+	}
 
 	blockOffControls();
 }

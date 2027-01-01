@@ -2,12 +2,14 @@
 
 import {Euler, Quaternion, Vector3} from "three";
 import {sendEdit} from "./api.js";
-import {followJob} from "./jobs.js";
+import {waitForJob} from "./jobs.js";
 import {poseReason} from "./off.js";
-import {describeParts} from "./parts.js";
+import {describeParts, mainPart, topParts} from "./parts.js";
 import {seekClipFrame} from "./player.js";
-import {poseWeight} from "./pose_rule.js";
+import {fullFrame, poseWeight} from "./pose_rule.js";
+import {canTurnAsOne, moveAsOne} from "./pose_unit.js";
 import {activePose, clipKey, currentFrame, setState, state, toSourceFrame} from "./state.js";
+import {OFF} from "./tips_text.js";
 
 /** Order in which the three turns shown as numbers are put together. */
 const TURN_ORDER = "YXZ";
@@ -19,14 +21,31 @@ const LEAST_MOVE = 1e-6;
 /** How much of a turn has to be about one axis for the summary to name it after that axis. */
 const NAMED_SHARE = 0.999;
 
+/** Gives where parts stand now, as {name: place}, see placeOf. Set by the view, which has the model. */
+let readPlaces = null;
+
+/** Set where the places of the parts come from. */
+export function setPlaces(read) {
+	readPlaces = read;
+}
+
 /** Whether the selected bones can be posed now. */
 export function isPosing() {
 	return state.posing && poseReason() === null;
 }
 
-/** The bone that carries the handle and the numbers: the one selected last. */
+/** The bone that carries the handle and the numbers, and that the other selected ones keep their places to. */
 export function activeBone() {
-	return state.parts.at(-1) ?? null;
+	return mainPart();
+}
+
+/**
+ * Why the selected bones cannot be turned, or null. Under parents that are scaled more one way than another there is no
+ * turn of each that keeps separate parts together. Moving them still works, and so does turning one part.
+ */
+export function turnReason() {
+	const tops = isPosing() ? topParts() : [];
+	return tops.length > 1 && !canTurnAsOne(readPlaces(tops)) ? OFF.uneven_scale : null;
 }
 
 /** What has been done to a bone so far, as {turn: Quaternion, move: Vector3}. */
@@ -76,23 +95,18 @@ export function setSpanMode(mode) {
 
 /** Change over how many frames the pose fades in and out. */
 export function setBlend(blend) {
-	const mode = spanMode();
-	setState({blends: {...state.blends, [mode]: blend}});
 	const pose = activePose();
-	if (pose) {
-		setState({pose: {...pose, span: {...pose.span, blend}}});
-	}
+	const blends = {...state.blends, [spanMode()]: blend};
+	setState(pose ? {blends, pose: {...pose, span: {...pose.span, blend}}} : {blends});
 }
 
-/** Go to where the pose shows in full, so that a change is seen as it is made. */
+/** Go to where the pose shows in full, or will once there is one, so that a change is seen as it is made. */
 export function enterSpan() {
-	const pose = activePose();
-	if (!pose || poseWeight(pose.span, toSourceFrame(state.time * state.fps)) === 1) {
+	const span = activePose()?.span ?? makeSpan(spanMode());
+	if (poseWeight(span, toSourceFrame(state.time * state.fps)) === 1) {
 		return;
 	}
-	const {frame, start, end} = pose.span;
-	const now = toSourceFrame(currentFrame());
-	seekClipFrame(frame ?? Math.min(end, Math.max(start, now)));
+	seekClipFrame(fullFrame(span, toSourceFrame(currentFrame())));
 }
 
 /** Put changes in use, by bone. Those that do nothing are left out, and a pose without any is dropped. */
@@ -114,20 +128,26 @@ function useChanges(changes) {
 	setState({pose: Object.keys(kept).length > 0 ? {key: clipKey(), changes: kept, span} : null});
 }
 
-/** What every bone has been changed by now, for changePosed to start from. */
+/**
+ * What every bone has been changed by now, where the selection's top ones stand and which of them leads, for changePosed to
+ * start from.
+ */
 export function snapshot() {
-	const names = [...new Set([...Object.keys(activePose()?.changes ?? {}), ...state.parts])];
-	return Object.fromEntries(names.map((name) => [name, boneChange(name)]));
+	const tops = topParts();
+	const names = [...new Set([...Object.keys(activePose()?.changes ?? {}), ...tops])];
+	const changes = Object.fromEntries(names.map((name) => [name, boneChange(name)]));
+	return {changes, places: readPlaces(tops), main: activeBone()};
 }
 
 /**
- * Turn and move all selected bones further than they were in a snapshot: `turn` in each bone's own axes, `move` in its
- * parent's.
+ * Turn and move the selected bones as one further than they were in a snapshot: `turn` in the active bone's own axes,
+ * `move` in its parent's. Only the top ones are changed, and they carry the rest.
  */
-export function changePosed(from, {turn = new Quaternion(), move = new Vector3()}) {
-	const changes = {...from};
-	for (const name of state.parts) {
-		changes[name] = {turn: from[name].turn.clone().multiply(turn), move: from[name].move.clone().add(move)};
+export function changePosed(from, further) {
+	const changes = {...from.changes};
+	for (const [name, {turn, move}] of Object.entries(moveAsOne(from.places, from.main, further))) {
+		const before = from.changes[name];
+		changes[name] = {turn: before.turn.clone().multiply(turn), move: before.move.clone().add(move)};
 	}
 	useChanges(changes);
 }
@@ -139,27 +159,34 @@ export function turnNumbers() {
 	return {bend: degrees(x), twist: degrees(y), side: degrees(z)};
 }
 
-/** Set the turn of the active bone in degrees. The other selected bones turn by as much as it does. */
+/** Set the turn of the active bone in degrees. The other selected bones go along as one with it. */
 export function setTurnNumbers({bend, twist, side}) {
+	if (turnReason()) {
+		return;
+	}
 	const radians = (degrees) => (degrees * Math.PI) / 180;
 	const wanted = new Quaternion().setFromEuler(new Euler(radians(bend), radians(twist), radians(side), TURN_ORDER));
 	enterSpan();
 	const from = snapshot();
-	changePosed(from, {turn: from[activeBone()].turn.clone().invert().multiply(wanted)});
+	changePosed(from, {turn: from.changes[activeBone()].turn.clone().invert().multiply(wanted)});
 }
 
-/** Set the move of the active bone in the model's units. The other selected bones move by as much as it does. */
+/** Set the move of the active bone in the model's units. The other selected bones go along as one with it. */
 export function setMove(move) {
 	enterSpan();
 	const from = snapshot();
-	changePosed(from, {move: move.clone().sub(from[activeBone()].move)});
+	changePosed(from, {move: move.clone().sub(from.changes[activeBone()].move)});
 }
 
-/** Undo what was done to the selected bones. */
-export function resetPosed() {
-	const changes = snapshot();
-	state.parts.forEach((name) => delete changes[name]);
-	useChanges(changes);
+/** Which of these parts have been changed. */
+export function posedParts(names) {
+	return names.filter((name) => activePose()?.changes[name]);
+}
+
+/** Put parts back as the clip has them. */
+export function resetPosed(names) {
+	const kept = Object.keys(activePose()?.changes ?? {}).filter((name) => !names.includes(name));
+	useChanges(Object.fromEntries(kept.map((name) => [name, boneChange(name)])));
 }
 
 /** Drop the whole pose. */
@@ -167,13 +194,13 @@ export function discardPose() {
 	setState({pose: null});
 }
 
-/** Send the pose to the server and follow its job. */
+/** Send the pose to the server and wait until its job has ended and the page has taken in what came of it. */
 export async function applyPose() {
 	const {changes, span} = activePose();
 	const list = Object.entries(changes).map(([bone, change]) => ({bone, ...change}));
 	const fields = {version: state.version, clip: state.clipName, kind: "pose", changes: list, span};
 	const {job} = await sendEdit(state.model.id, fields);
-	await followJob(job);
+	await waitForJob(job);
 }
 
 /** Say what was done to one bone, such as "forearm.L twisted 12°". */

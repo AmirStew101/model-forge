@@ -15,7 +15,6 @@ SAMPLE_FILES = {
     "glb": "sample.glb", "blend": "sample.blend", "events": "sample_events.json",
     "checker_config": "sample_checker.json", "physics_config": "sample_physics.json",
 }
-SAMPLE_PROPS = {"hammer": "hammer.glb"}
 
 
 class FirstSteps:
@@ -63,10 +62,7 @@ class FirstSteps:
             if not sample["available"]:
                 raise ForgeError("The sample's files are not in the samples folder of this copy of the app.", 404)
             files = {kind: str(SAMPLES / name) for kind, name in SAMPLE_FILES.items()}
-            physics = files.pop("physics_config")
-            model = self._library.add_model(SAMPLE_NAME, **files)
-            self._library.change_model(model["id"], None, None, {"physics_config": physics}, {})
-            self._props.add_from_events(model["id"], {name: str(SAMPLES / file) for name, file in SAMPLE_PROPS.items()})
+            model = self._library.add_model(SAMPLE_NAME, **files, finish=self._props.add_to_new)
             write_json(RECORD, {**record, "sample": model["id"]})
         return self._library.model(model["id"])
 
@@ -85,7 +81,7 @@ class FirstSteps:
 
     def _sample(self, record: dict[str, Any]) -> dict[str, Any]:
         """Whether the sample can be added, and which model it is when it was."""
-        names = [*SAMPLE_FILES.values(), *SAMPLE_PROPS.values()]
         known = {model["id"] for model in self._library.models()}
         model = record.get("sample") if record.get("sample") in known else None
-        return {"available": all((SAMPLES / name).is_file() for name in names), "added": model is not None, "model": model}
+        is_there = all((SAMPLES / name).is_file() for name in SAMPLE_FILES.values())
+        return {"available": is_there, "added": model is not None, "model": model}

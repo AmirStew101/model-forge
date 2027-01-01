@@ -37,6 +37,14 @@ DEFAULTS: dict[str, Any] = {
     "ai.custom.model": "",
     "ai_workspace_root": str(WORKSPACE / "ai"),
     "hide_user_name": True,
+    # Whether the app's window fills the screen when it is opened.
+    "open_maximized": True,
+}
+# The tools that come with the app, by the setting that names another place for each: what it is called, and the file
+# that shows it is in a folder. The default of the setting is the app's own place.
+TOOLS = {
+    "checker_dir": ("The animation checker", "check_anims.py"),
+    "modeling_scripts_dir": ("The modeling scripts", "audit_mesh.py"),
 }
 FOLDERS = ("checker_dir", "modeling_scripts_dir", "game_dir", "ai_workspace_root")
 AI_PROGRAMS = ("ai.codex.program", "ai.claude.program", "ai.gemini.program", "ai.antigravity.program")
@@ -120,6 +128,25 @@ class Settings:
             if effort in values:
                 values[effort] = values[effort] or usual_effort(state, values[model])
         return values
+
+    def open_maximized(self) -> bool:
+        """Whether the window is opened filling the screen, without asking the AI programs anything."""
+        return self._changed.get("open_maximized", DEFAULTS["open_maximized"])
+
+    def game_dir(self) -> str:
+        """The game folder, or "" when none is set, without asking the AI programs anything."""
+        return self._changed.get("game_dir", DEFAULTS["game_dir"])
+
+    def tool_folder(self, name: str) -> Path:
+        """The folder a tool is used from: the one the user set, when the tool is in it, or else the app's own."""
+        title, file = TOOLS[name]
+        own = Path(DEFAULTS[name])
+        given = Path(self._changed.get(name, own))
+        for folder in (given, own):
+            if (folder / file).is_file():
+                return folder
+        other = "" if given == own else f"the folder from the settings, {given}, or in "
+        raise ForgeError(f"{title}: there is no {file} in {other}the app's own folder, {own}.")
 
     def ai_state(self, provider: str) -> State:
         """What is known about one AI program."""

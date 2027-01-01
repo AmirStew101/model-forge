@@ -90,6 +90,6 @@ export function buildParts(root) {
 
 	filter.oninput = drawList;
 	root.append(filter, list);
-	watch(["rig", "boneSets"], drawList);
+	watch(["rig", "boneSets", "limbParts"], drawList);
 	watch(["parts"], drawSelection);
 }

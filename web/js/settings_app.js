@@ -6,9 +6,10 @@ import {putSettings} from "./api.js";
 import {buildDropdown, buildSetting, buildSwitch, buildText} from "./controls.js";
 import {el} from "./dom.js";
 import {buildFileRow} from "./file_row.js";
+import {afterPress} from "./redraw.js";
 import {UNSET, isUsual, pathChoice} from "./settings_paths.js";
 import {loadSetup} from "./setup.js";
-import {guarded} from "./state.js";
+import {guarded, state} from "./state.js";
 import {OFF, TIPS} from "./tips_text.js";
 
 /** The rows of Programs, by the server's names. */
@@ -24,10 +25,13 @@ async function save(settings, name, value) {
 }
 
 /**
- * Build the row of a setting that is a path. While it is not set, a line says what does not work because of that. `tipName`
- * names its description, `choice` is as in settings_paths.js, and `then` is called once a new path is kept.
+ * Build the row of a setting that is a path. While it is not set, a line says what that means. `tipName` names its
+ * description, `choice` is as in settings_paths.js, `then` is called once a new path is kept, and `checked` when the setup
+ * has been read again after it.
  */
-function buildPathSetting(settings, name, {tipName = `set_${name}`, choice = pathChoice(name), then = () => {}} = {}) {
+function buildPathSetting(settings, name, {
+	tipName = `set_${name}`, choice = pathChoice(name), then = () => {}, checked = () => {},
+} = {}) {
 	const line = el("p", {className: "hint"});
 	const isFound = () => (settings[name] ? settings.found?.[name] : settings.found?.[name] || undefined);
 	const row = buildFileRow({...choice, empty: "path_default", isFound, isUsual: () => isUsual(settings, name)});
@@ -45,14 +49,22 @@ function buildPathSetting(settings, name, {tipName = `set_${name}`, choice = pat
 		describe();
 		then();
 		// Other controls are on or off by what is there.
-		guarded(loadSetup);
+		guarded(loadSetup).then(checked);
 		return kept;
 	}, line);
 }
 
 /** Build the Programs tab. */
 export function buildPrograms(root, settings) {
-	root.append(...PROGRAMS.map((name) => buildPathSetting(settings, name)));
+	const inUse = el("p", {className: "hint tools-in-use"});
+	/** Say which copies of the two tools are in use, as the setup found them. */
+	const checked = () => {
+		inUse.textContent = state.setup?.checks.find((check) => check.id === "tools")?.detail ?? "";
+	};
+	checked();
+	root.append(...PROGRAMS.map((name) => buildPathSetting(settings, name, {checked})));
+	// One line for both, after the second of them.
+	root.children[PROGRAMS.indexOf("modeling_scripts_dir")].after(inUse);
 }
 
 /** Build the switch that keeps the user's name from the AI, for a server that has it. */
@@ -167,11 +179,11 @@ export function buildAi(root, settings) {
 
 	/** Draw the rows of the chosen program. */
 	function drawRows() {
-		rows.replaceChildren(...buildProviderRows(settings, drawRows, choice.refresh));
+		rows.replaceChildren(...buildProviderRows(settings, () => afterPress(drawRows), choice.refresh));
 	}
 
 	const choice = buildAiChoice(settings, () => {
-		drawRows();
+		afterPress(drawRows);
 		guarded(loadSetup);
 	});
 	drawRows();

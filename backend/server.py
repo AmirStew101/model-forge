@@ -25,13 +25,15 @@ from backend.audit import Audits
 from backend.browse import browse
 from backend.checker import Checker
 from backend.common import APP_VERSION, ROOT, WEB, ForgeError
+from backend.companions import beside
 from backend.edits import Edits
 from backend.first_steps import FirstSteps
-from backend.imports import Imports
+from backend.imports import Imports, model_file
 from backend.jobs import UNFINISHED, JobRunner
 from backend.library import Library
-from backend.model_details import check_budgets, check_game, check_poses
+from backend.model_details import check_budgets, check_poses
 from backend.notes import Notes
+from backend.prop_files import check_folder
 from backend.props import Props
 from backend.send_game import SendToGame
 from backend.settings import Settings
@@ -56,17 +58,18 @@ class Restart(BaseModel):
 
 
 class NewModel(BaseModel):
-    """The files a new model is made from."""
+    """The files a new model is made from. One left out is looked for beside the GLB; "" is none."""
 
     name: str
     glb: str
     blend: str | None = None
     events: str | None = None
     checker_config: str | None = None
+    physics_config: str | None = None
 
 
 class NewVersion(BaseModel):
-    """The files a new version is made from."""
+    """The files a new version is made from. Events left out are looked for beside the GLB; "" is none."""
 
     glb: str
     events: str | None = None
@@ -82,15 +85,17 @@ class ModelChange(BaseModel):
     events: str | None = None
     checker_config: str | None = None
     physics_config: str | None = None
+    props_folder: str | None = None
     budgets: dict[str, Any] | None = None
     game: dict[str, Any] | None = None
     test_poses: dict[str, Any] | None = None
 
 
 class SendRequest(BaseModel):
-    """The version to send to the game; the current one when none is named."""
+    """The version to send to the game, the current one when none is named, and the `plan` of the preview looked at."""
 
     version: int | None = None
+    plan: str | None = None
 
 
 class VersionChange(BaseModel):
@@ -110,9 +115,9 @@ class NewProp(BaseModel):
 
 
 class PropFiles(BaseModel):
-    """The GLB of each thing the events file places."""
+    """The GLB of things the events file places, by thing; without any, those found near the model are used."""
 
-    files: dict[str, str]
+    files: dict[str, str] | None = None
 
 
 class PropChange(BaseModel):
@@ -128,6 +133,13 @@ class CheckRequest(BaseModel):
     """The clips to check; all of them when none are named."""
 
     clips: list[str] | None = None
+
+
+class OneFault(BaseModel):
+    """A fault of a clip, by its id."""
+
+    clip: str
+    fault: str
 
 
 class NewNote(BaseModel):
@@ -157,8 +169,10 @@ class NewEdit(BaseModel):
     version: int
     clip: str
     kind: str
-    # A retime's anchors, or a pose's changes and span. The edit itself says in words what is wrong with them.
+    # A retime's anchors, a pose's changes and span, or what is done to the events. The edit itself says in words what is
+    # wrong with them.
     anchors: Any = None
+    events: Any = None
     changes: Any = None
     span: Any = None
 
@@ -177,14 +191,14 @@ class Rejection(BaseModel):
 
 settings = Settings()
 settings.warm_up()
-library = Library()
+library = Library(settings)
 notes = Notes(library)
 jobs = JobRunner()
 checker = Checker(library, settings, jobs)
 edits = Edits(library, notes, settings, jobs, checker)
 props = Props(library)
 audits = Audits(library, settings, jobs)
-imports = Imports(library, settings, jobs)
+imports = Imports(library, settings, jobs, props)
 send_to_game = SendToGame(library, settings, jobs)
 windows = Windows()
 # Set when the app was asked to end; run.py ends it once no job is left.
@@ -289,8 +303,9 @@ def stop() -> dict[str, bool]:
 
 @app.get("/api/version")
 def get_version() -> dict[str, Any]:
-    """Whether the app's files have changed since it was started, and as `app` the version that is running."""
-    return {**version.state(), "app": APP_VERSION}
+    """Whether the app's files have changed since it was started, as `app` the version that is running, and as `library`
+    a text that differs once a model, a version or a prop was added, changed or removed."""
+    return {**version.state(), "app": APP_VERSION, "library": library.stamp()}
 
 
 @app.post("/api/restart")
@@ -372,8 +387,15 @@ def list_models() -> list[dict[str, Any]]:
 def add_model(body: NewModel) -> dict[str, Any]:
     """Add a model from a GLB, or queue the making of one from another kind of file."""
     if imports.takes(body.glb):
-        return {"job": imports.start(body.name, body.glb, body.events, body.checker_config)}
-    return library.add_model(body.name, body.glb, body.blend, body.events, body.checker_config)
+        return {"job": imports.start(body.name, body.glb, body.events, body.checker_config, body.physics_config)}
+    files = body.model_dump(include={"glb", "blend", "events", "checker_config", "physics_config"})
+    return library.add_model(body.name, **files, finish=props.add_to_new)
+
+
+@app.get("/api/beside")
+def find_beside(glb: str) -> dict[str, str | None]:
+    """The files that belong with a GLB, or with another file a model can be made from, by kind."""
+    return beside(model_file(glb))
 
 
 @app.get("/api/models/{model_id}")
@@ -391,8 +413,10 @@ def change_model(model_id: str, body: ModelChange) -> dict[str, Any]:
     details: dict[str, Any] = {}
     if body.budgets is not None:
         details["budgets"] = check_budgets(body.budgets)
+    if body.props_folder is not None:
+        details["props_folder"] = check_folder(body.props_folder)
     if "game" in body.model_fields_set:
-        details["game"] = check_game(body.game, settings.all()["game_dir"])
+        details["game"] = send_to_game.check_place(model_id, body.game)
     if "test_poses" in body.model_fields_set:
         details["test_poses"] = check_poses(body.test_poses or {})
     return library.change_model(model_id, body.current, body.name, files, details)
@@ -464,9 +488,17 @@ def add_prop(model_id: str, body: NewProp) -> dict[str, Any]:
     return props.add(model_id, body.name, body.glb, body.bone, body.matrix, body.group)
 
 
+@app.get("/api/models/{model_id}/props/found")
+def find_props(model_id: str) -> dict[str, Any]:
+    """The things the events file places and the other things near the model, with the GLBs that were found."""
+    return props.found(model_id)
+
+
 @app.post("/api/models/{model_id}/props/from_events")
-def add_props_from_events(model_id: str, body: PropFiles) -> list[dict[str, Any]]:
-    """Make the props the events file places."""
+def add_props_from_events(model_id: str, body: PropFiles | None = None) -> list[dict[str, Any]]:
+    """Make the props the events file places, from the GLBs named or else from those found."""
+    if body is None or body.files is None:
+        return props.add_found(model_id)
     return props.add_from_events(model_id, body.files)
 
 
@@ -493,10 +525,10 @@ def get_prop_glb(model_id: str, prop_id: str) -> FileResponse:
 
 @app.get("/api/models/{model_id}/versions/{number}/clips")
 def get_clips(model_id: str, number: int) -> dict[str, Any]:
-    """A version's clips, with their notes, faults and changes counted."""
+    """A version's clips, with their notes, faults and changes counted, and what is known of its bones and events."""
     info = library.info(model_id, number)
     unfinished = notes.unfinished(model_id)
-    faults = checker.results(model_id, number)["clips"]
+    faults = checker.faults.shown(model_id, number)["clips"]
     base = library.base_of(model_id, number)
     comparison = library.saved_comparison(model_id, number, base) if base else None
     clips = []
@@ -508,7 +540,8 @@ def get_clips(model_id: str, number: int) -> dict[str, Any]:
             "faults": len(faults[name]) if name in faults else None,
             "changed": is_changed(comparison, name),
         })
-    return {"fps": info["fps"], "bone_sets": info["bone_sets"], "clips": clips}
+    shown = {key: info[key] for key in ("fps", "bone_sets", "parts", "limbs", "events_unmatched")}
+    return {**shown, "clips": clips}
 
 
 def is_changed(comparison: dict[str, Any] | None, name: str) -> bool | None:
@@ -533,8 +566,26 @@ def start_check(model_id: str, number: int, body: CheckRequest | None = None) ->
 
 @app.get("/api/models/{model_id}/versions/{number}/faults")
 def get_faults(model_id: str, number: int) -> dict[str, Any]:
-    """The faults found in a version."""
-    return checker.results(model_id, number)
+    """The faults found in a version: open ones, and apart from them those the user ignores and those the config allows."""
+    return checker.faults.shown(model_id, number)
+
+
+@app.post("/api/models/{model_id}/versions/{number}/faults/ignore")
+def ignore_fault(model_id: str, number: int, body: OneFault) -> dict[str, Any]:
+    """Ignore a fault of the model for as long as the checks find it. Returns the version's faults."""
+    return checker.faults.ignore(model_id, number, body.clip, body.fault)
+
+
+@app.post("/api/models/{model_id}/versions/{number}/faults/unignore")
+def unignore_fault(model_id: str, number: int, body: OneFault) -> dict[str, Any]:
+    """List an ignored fault again. Returns the version's faults."""
+    return checker.faults.unignore(model_id, number, body.clip, body.fault)
+
+
+@app.post("/api/models/{model_id}/versions/{number}/faults/fix")
+def plan_fix(model_id: str, number: int, body: OneFault) -> dict[str, str]:
+    """Queue the working out of a fix. Its result says what would change and holds the edit that makes it, or why there is none."""
+    return {"job": edits.plan_fix(model_id, number, body.clip, body.fault)}
 
 
 @app.post("/api/models/{model_id}/versions/{number}/audit")
@@ -560,7 +611,8 @@ def preview_send(model_id: str, version: int | None = None) -> dict[str, Any]:
 @app.post("/api/models/{model_id}/send")
 def start_send(model_id: str, body: SendRequest | None = None) -> dict[str, str]:
     """Send a version to the game."""
-    return {"job": send_to_game.send(model_id, body.version if body else None)}
+    wanted = body or SendRequest()
+    return {"job": send_to_game.send(model_id, wanted.version, wanted.plan)}
 
 
 # Notes ------------------------------------------------------------------------------------------

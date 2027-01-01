@@ -1,13 +1,16 @@
 // Starts the app: builds the parts of the page, opens the place in the address and runs the one drawing loop.
 
 import {takeJob} from "./ai_actions.js";
-import {loadFaults, loadModels, loadUsualComparison, openModel} from "./actions.js";
+import {loadModels, loadUsualComparison, openModel, takeCheck} from "./actions.js";
 import {keepAddress, readAddress} from "./address.js";
 import {stayAlive} from "./alive.js";
 import {followAudit, takeAudit} from "./audit.js";
 import {followBalance, takeBalance} from "./balance.js";
-import {isDialogOpen} from "./dialogs.js";
+import {closeWithModel, isDialogOpen} from "./dialogs.js";
+import {followFaults} from "./faults.js";
+import {followFix} from "./fix_dialog.js";
 import {takeSent} from "./game.js";
+import {keepHistory, stepEnded} from "./history.js";
 import {followJobs} from "./jobs.js";
 import {listenForKeys} from "./keys.js";
 import {buildLayout} from "./layout.js";
@@ -25,6 +28,7 @@ import {guarded, setState, showError, state} from "./state.js";
 import {buildTimeline} from "./timeline.js";
 import {buildTips} from "./tips.js";
 import {buildTopbar} from "./topbar.js";
+import {watchLibrary} from "./update.js";
 import {buildUpdateBar} from "./update_bar.js";
 import {buildViewport, drawViewport} from "./viewport.js";
 
@@ -35,6 +39,8 @@ async function openAddress() {
 		return;
 	}
 
+	// An address typed during a drag waits for its end, as every other change of place does.
+	await stepEnded();
 	const place = readAddress();
 	setState({follow: place.follow, parts: place.parts});
 	const inLibrary = models.some((model) => model.id === place.model);
@@ -62,7 +68,7 @@ async function openSetup() {
 	}
 }
 
-/** Take in the result of a job that has just ended. */
+/** Take in the result of a job that has just ended. Returns a promise for when an edit's result is there. */
 function onJobEnded(job) {
 	if (job.status === "failed") {
 		showError(new Error(job.error ?? `${job.title} failed.`));
@@ -70,17 +76,20 @@ function onJobEnded(job) {
 	if (job.kind === "send") {
 		takeSent(job);
 	}
+	if (job.kind === "check" && job.status === "done") {
+		guarded(() => takeCheck(job));
+	}
 	if (job.model !== state.model?.id) {
-		return;
+		return undefined;
 	}
 
 	if (job.kind === "ai" || job.kind === "edit") {
-		guarded(() => takeJob(job));
+		return guarded(() => takeJob(job));
 	}
-	else if (job.status !== "done") {
-		return;
+	if (job.status !== "done") {
+		return undefined;
 	}
-	else if (job.kind === "compare") {
+	if (job.kind === "compare") {
 		guarded(loadUsualComparison);
 	}
 	else if (job.kind === "physics") {
@@ -89,9 +98,7 @@ function onJobEnded(job) {
 	else if (job.kind === "audit") {
 		guarded(takeAudit);
 	}
-	else if (job.kind === "check") {
-		guarded(loadFaults);
-	}
+	return undefined;
 }
 
 /** Run the drawing loop. `now` and `before` are in milliseconds. */
@@ -112,8 +119,12 @@ buildTips();
 buildMenus();
 dropEditsOnLeave();
 followSelection();
+keepHistory();
+closeWithModel();
 followBalance();
 followAudit();
+followFaults();
+followFix();
 listenForKeys();
 keepAddress();
 
@@ -129,6 +140,7 @@ catch (error) {
 buildNoModel();
 
 stayAlive();
+watchLibrary();
 addEventListener("hashchange", () => guarded(openAddress));
 guarded(openAddress);
 guarded(openSetup);

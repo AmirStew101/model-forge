@@ -32,6 +32,15 @@ A check whose part of the config is missing is skipped.
 
 One JSON file for each character. **Write only what is the character's own**: everything left out takes the general value in `defaults.py`. `{}` is a valid config and gives the checks that need nothing. A section name that nothing reads is refused, so a typing mistake shows. Names that start with `_` are comments.
 
+The checker itself always takes a config. The app also checks a model that has none. For that run it writes one with:
+
+- the clips' frame rate;
+- the legs it finds by the bones' names (hip, knee, ankle and toe, with skin on the foot);
+- `feet.sliding_clips`: the looping clips whose names say the character moves (walk, run, jog, sprint, strafe, crawl), or say only that they repeat (loop, cycle) without saying that it stays (idle, stand, hold, breathe);
+- `feet.float_max_m` so high that a body off the floor is no fault, because a GLB does not say which clips leap.
+
+Everything else is the general value, so arms and hands are not checked. Such a run uses the checker that comes with the app; a model with a config of its own is checked by the copy that the app's `checker_dir` setting names. A config of your own takes the place of the app's one whole: name the legs in it too.
+
 Units are metres, degrees and seconds. Axes are the GLB's: +Y up, +Z the way the character faces, +X its left. Bones are named exactly as the GLB names its nodes. A bone's long axis is its own +Y, which is what an export from Blender gives.
 
 A small example, for a character with two legs:
@@ -116,6 +125,36 @@ A JSON object: `fps`, `clips`, and optionally `bone_sets` (`{"face": [bones], "l
 - `events`: `[{"frame", "event", ...}]`; `markers`: `[{"frame", "label"}]`;
 - `from_clip`, `to_clip`: what it follows and leads into;
 - `contact_damage`: `{"parts": [bones], "group": name}`.
+
+The `events` check reports a clip that an events file leaves out; `{"events": []}` is enough for a clip with nothing to say.
+
+An event may hold `arguments`, a list of what a game's call at that frame is given. The checker does not read it; the app keeps it, and a retime moves the event's frame without changing it.
+
+### A calls file
+
+A game may already list the moments of each clip, for its import script to put calls on them:
+
+```json
+{
+  "sword_swing": {"moments": [[12, "play_sound", ["swish"]], [18, "hit_window_start", []], [22, "hit_window_end"]]}
+}
+```
+
+A moment is a frame, a name and, if there are any, a list of arguments. Other keys of a clip's entry are left out. The app takes such a file wherever it takes an events file, and converts it: each moment becomes an event with its `arguments`. A row belongs to the clip of the same name, or else to the one clip whose name gives the row's once every `.` in it is written `_`; rows that fit no clip are left out, and the app's **Info** tab names them. A clip without a row gets an entry with no events, so leaving it out is no fault. The file is only read.
+
+**The checker itself reads only the events form.** Run from the console, give it an events file, not a calls file.
+
+## The report
+
+`--json` writes everything measured. Each fault has `check`, `text`, `severity`, `frame` (the worst one), `span`, `value` and `limit`.
+It may also have:
+
+- `parts`: the bones at fault, the worst first;
+- `series`: `{"frames": [...], "values": [...]}`, the measured value over the clip, about one a frame;
+- `floor`: the floor's height, for feet and floor;
+- `path`: for a sliding foot, `points` as `[frame, x, z]` over the ground, and `metres_per_frame`, how fast the ground goes by.
+
+The app reads the parts from `text` when a copy of the checker does not give them, and shows the worst value alone without `series`.
 
 ## Not covered
 

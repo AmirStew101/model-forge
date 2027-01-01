@@ -63,7 +63,7 @@ python run.py --check --json
 | Python packages | Run step 2 again and read its output. Most often the PC is offline. |
 | 3D view | Files are missing from this copy. Ask the user for a complete one. |
 | Blender | If the user has it somewhere unusual, set it: `python run.py --set "blender=D:\Tools\Blender 5.3\blender.exe"`. Otherwise ask the user to install it, then check again. |
-| Checker and audit scripts | Go back to the ones that come with the app: `python run.py --set checker_dir= modeling_scripts_dir=` |
+| Checker and audit scripts | The line says which copy is used. To go back to the ones that come with the app: `python run.py --set checker_dir= modeling_scripts_dir=`. If the app's own are gone, this copy of the app is not complete: ask the user for a complete one. |
 | Library folder | The app's folder cannot be written in. Move it, for example to the user's Documents folder. |
 | Port | Only shown as MISSING when you gave `--port` yourself, or no port is free. Leave `--port` out: the app then finds a free port by itself and keeps it. |
 | AI edits | Optional. The line names the AI programs found and which is chosen. Under it, `Tell the user:` starts a sentence to pass on; see "Finished". For the choice see "AI edits" below. Only the user can install such a program and sign in to it. Do not ask for a password or a key: the app never needs one. |
@@ -77,7 +77,7 @@ python run.py --check --json
 python run.py --selftest
 ```
 
-This takes about a minute. It starts the app on a spare port with a temporary library, builds a sample character with Blender, and runs a check, an audit, a balance measurement, a retime and a pose on it, and sends a note to a stand-in for the AI, which uses no account. It prints `pass` or `FAIL` for each step and ends with `10 of 10 steps passed`, exit code 0. It needs Blender, and it does not touch the user's library. Do not add `--with-ai` unless the user agrees: it sends a note to the chosen AI, on their account.
+This takes about a minute. It starts the app on a spare port with a temporary library, builds a sample character with Blender, adds a model from its GLB alone, and runs a check, an audit, a balance measurement, a retime and a pose on it, and sends a note to a stand-in for the AI, which uses no account. It prints `pass` or `FAIL` for each step and ends with `11 of 11 steps passed`, exit code 0. It needs Blender, and it does not touch the user's library. Do not add `--with-ai` unless the user agrees: it sends a note to the chosen AI, on their account.
 
 ### 5. Start it
 
@@ -124,51 +124,102 @@ Setup is finished when `--check` ends with `Ready.`, the self-test passed, and `
 
 ## Add the user's first model
 
-In the window: "Add your model…" in the Setup panel. From a program, while the app is running, in PowerShell. Put the port that `--status` shows in place of `<port>`:
+One file is enough: the character's GLB, with its clips in it. In the window: "Add your model…" in the Setup panel. From a program, while the app is running, in PowerShell. Put the port that `--status` shows in place of `<port>`:
 
 ```
 $model = @{name = "My character"; glb = "D:\art\hero.glb"} | ConvertTo-Json
 Invoke-RestMethod http://127.0.0.1:<port>/api/models -Method Post -ContentType "application/json" -Body $model
 ```
 
-All paths are full paths. The app copies the GLB into its library and never changes the files it is given. A model can have these files; only the first is needed:
+All paths are full paths. The app copies the GLB into its library and never changes the files it is given; only "Send to game" writes into the game's folder, and it first shows which files. `glb` may also be a `.blend`, `.fbx` or `.obj`: Blender then makes the GLB, the answer is a job, and the model appears when it is done. An open window shows a model added this way within a few seconds.
 
-| Field | File | What it adds |
-|---|---|---|
-| `glb` | the exported character, with its clips | looking, comparing, notes, retime, pose |
-| `blend` | the Blender file the GLB was exported from | edits keep that file in step; without it one is made from the GLB |
-| `events` | a JSON file that says what happens in each clip | beats and hit windows on the timeline, clip kinds, props |
-| `checker_config` | a JSON file with the character's limits | "Run checks" |
-| `physics_config` | a JSON file with settings for the balance view; set it after adding | a finer balance view, which works without it too |
+Do not write any JSON before you have added the model and seen what is there.
 
-`glb` may also be a `.blend`, `.fbx` or `.obj`; the answer is then a job, and the model appears when it is done.
+### What the app works out by itself
 
-To change a model's files later, send `PATCH http://127.0.0.1:<port>/api/models/<id>` with any of `blend`, `events`, `checker_config`, `physics_config`; `""` clears one. `GET http://127.0.0.1:<port>/api/models` lists the ids.
+- **The list of clips.** A clip whose kind no events file gives is listed under a heading taken from the names.
+- **Loops.** A clip loops when a word of its name says so (`idle`, `walk`, `run` and the like) and it ends where it starts. An events file that marks loops is followed instead.
+- **Arms and legs**, by the bones' names, as Blender, Mixamo, Unreal, Unity and Rigify name them. The Parts tab lists them.
+- **"Run checks"**, without a checker config. It looks for sudden jumps in every model and, on the legs it finds (a hip, knee, ankle and toe by name, with skin on the foot), for feet that slide or go under the floor. Knees that bend the wrong way are judged when the legs are bent a little in the rest pose. A walk on the spot is not counted as sliding, and a body off the floor is no fault. Arms and hands are not checked. An events file adds what needs only that, such as loop seams, events outside their clip and the warning before a hit.
+- **The place in the game.** When the GLB is inside the game folder (`game_dir`), "Send to game" puts the model back there. A place saved in the app's Settings wins.
+- **Props the events file places.** For every thing its `attachments` put on a bone, the file `<thing>.glb` is looked for (see the table under "Where the app looks") and shown on that bone.
+
+### Files of your own
+
+Keep them beside the GLB, named after it, and they are taken when the model is added:
+
+| Field | File | Found beside `hero.glb` as | What it adds to the above |
+|---|---|---|---|
+| `glb` | the exported character, with its clips | | the one file needed: looking, comparing, notes, retime, pose, checks |
+| `blend` | the Blender file the GLB was exported from | `hero.blend` | edits keep that file in step; without it one is made from the GLB |
+| `events` | what happens in each clip, or the game's calls file | `hero_events.json`, `hero.events.json`, `hero.calls.json`, `events.json` | beats and hit windows on the timeline; an events file can also give clip kinds, props and loops |
+| `checker_config` | the character's limits | `hero_checker.json`, `hero.checker.json` | its own limits in "Run checks", in place of the general ones |
+| `physics_config` | settings for the balance view | `hero_physics.json`, `hero.physics.json` | a finer balance view |
+
+`events.json` is taken whatever the model is called. A `.blend` is looked for only beside a GLB. A file found beside the GLB that cannot be read is left out; one you name gives its error. To see what would be taken, before adding:
+
+```
+Invoke-RestMethod http://127.0.0.1:<port>/api/beside -Body @{glb = "D:\art\hero.glb"}
+```
+
+In the request that adds a model, a field left out (or `null`) takes what is found beside, `""` means no file, and a full path takes that file.
+
+To change a model's files later, send `PATCH http://127.0.0.1:<port>/api/models/<id>` with any of `blend`, `events`, `checker_config`, `physics_config`; `""` clears one. `GET http://127.0.0.1:<port>/api/models` lists the ids. Each version keeps its own copy of the events, so another events file counts from the next version brought in.
+
+### Props
+
+A prop is a GLB shown on a bone, such as a weapon in a hand. `GET http://127.0.0.1:<port>/api/models/<id>/props/found` lists what the app found: under `placed` every thing the events file places, with its file when one was found, and under `beside` other plain objects in the same folders, which nothing places. `POST .../props/from_events` with `{}` adds the placed things that were found and are not added yet; with `{"files": {"lantern": "D:\art\lantern.glb"}}` it adds one from a file you name. Either way only what is missing is made: a prop that is there keeps its place. A plain object is added with `POST .../props` and the bone that holds it. To have the app look in one more folder for this model: `PATCH .../models/<id>` with `{"props_folder": "D:\art\props"}`. In the window all of this is under "Manage props…".
+
+### Faults
+
+`GET http://127.0.0.1:<port>/api/models/<id>/versions/<n>/faults` gives what "Run checks" found, by clip: `clips` has the open faults, `ignored` those the user ignores, and `accepted` those the checker config allows. Each fault has an `id`, its `parts`, `value`, `range` (the lowest and highest allowed) and `frames`. These take `{"clip": "<clip>", "fault": "<id>"}`:
+
+- `POST .../faults/ignore` and `POST .../faults/unignore`. An ignored fault is kept for the model, in every version, until a check of the current version no longer finds it. Ignore one only when the user says so.
+- `POST .../faults/fix`, for a fault whose `fix` is not null. It starts a job that works out a change without an AI, tries it out and changes nothing. The job's `result` has the change in words as `lines`, and as `edit`, or else `reason`, why none is sure. To make it, send `{"version": <n>, "clip": "<clip>", ...edit}` to `POST /api/models/<id>/edits`; the result waits for Accept or Reject like any other.
 
 ### Write a checker config
 
-The format is in `tools/checker/README.md`, and `samples/sample_checker.json` is a whole example.
+Worth it when the general checks are not enough: the arms and hands are to be checked, the joints have limits of their own, a walk on the spot has a known speed, a floating body should be a fault, limbs must not pass into the body, or the character has guns or a jaw. The format is in `tools/checker/README.md`, and `samples/sample_checker.json` is a whole example.
 
 1. Get the GLB's node names, because the config names bones exactly as the GLB does. After the setup:
    ```
    .venv\Scripts\python.exe -c "import sys; sys.path.insert(0, 'tools/checker'); import glbread; print('\n'.join(glbread.Glb(sys.argv[1]).names))" "D:\art\hero.glb"
    ```
-2. Start with `{}`, which is valid, and add `legs` first: the foot, floor and knee checks need it.
-3. Add `joint_limits` for the joints that matter, `feet.travel_mps` for clips that walk on the spot, and `tell` if the character attacks. Leave out what the character does not have.
+2. Start with `{}`, which is valid, and add `legs` first: the foot, floor and knee checks need it. Your config takes the place of the app's own, so legs that it leaves out are no longer checked.
+3. Add `arms`, `joint_limits` for the joints that matter, `feet.travel_mps` for clips that walk on the spot, and `tell` if the character attacks. Leave out what the character does not have.
 4. Try it without the app:
    ```
    .venv\Scripts\python.exe tools\checker\check_anims.py "D:\art\hero.glb" --config "D:\art\hero_checker.json" --events "D:\art\hero_events.json" --jobs 1
    ```
-   Leave out `--events` when there is no events file. Exit code 0: no faults. 1: it found faults, which are listed. 2: the config or a file is wrong, and the last line says what.
-5. Save the config beside the model's own files, not in this folder, and give its path to the app.
+   Leave out `--events` when there is no events file; a calls file does not work here. Exit code 0: no faults. 1: it found faults, which are listed. 2: the config or a file is wrong, and the last line says what.
+5. Save the config beside the model's own files, not in this folder, as `hero_checker.json`. For a model that is added already, give its path with `PATCH`.
 
 ### Write an events file
 
-The format is under "The events file" in `tools/checker/README.md`; `samples/sample_events.json` is an example. Only what is known has to be in it. Do not invent hit frames: ask the user.
+Worth it when the timeline should show beats and hit windows, a clip moves only a part of the body, something is held, or a loop is not seen as one. A game that already lists the moments in each clip for its import script has a calls file: the app takes it as it is, so do not rewrite it. The app reads a calls file and never writes one: after a retime, "Send to game" says that the events stay behind, and the moments have to be moved in the game's own file.
+
+The format of both is under "The events file" in `tools/checker/README.md`; `samples/sample_events.json` is an example of an events file. Only what is known has to be in it, but give every clip an entry (`{"events": []}` will do): "Run checks" reports a clip that an events file leaves out. Do not invent hit frames: ask the user.
 
 ### Write a physics config
 
-`{}` is valid. Every name it can hold, with its meaning, is in `DEFAULTS` at the top of `backend/physics/config.py`.
+The balance view works without one. `{}` is valid. Every name it can hold, with its meaning, is in `DEFAULTS` at the top of `backend/physics/config.py`.
+
+## Where the app looks, and how to change it
+
+Every default is a general place: beside the file that was chosen, inside the app's own folder, or where programs are usually installed. No default is a folder of one person's PC, and nothing in the app works only because of where its user keeps things. A place the user gives wins over the default, and for a setting an empty value goes back to it. Two things work a little differently: a model's own files are looked for once, when it is added, so clearing one later means the model has none; and a props folder is looked in as well as the two default places, after them. When the default place does not have the thing, say so and ask the user for the place; do not go looking through their folders.
+
+| What | Where the app looks by default | How the user gives another place |
+|---|---|---|
+| Blender | where it is usually installed, and on the PATH | the setting `blender` |
+| The animation checker and the modeling scripts | `tools\checker` and `tools\modeling` in the app's folder | the settings `checker_dir` and `modeling_scripts_dir`. A folder without the tool in it is passed over, and a model without a checker config of its own is always checked by the app's own copy |
+| A model's Blender file, events, checker config and physics config | beside the model's file, named after it | a field when adding the model, or `PATCH` later |
+| A model's props | the model's folder, then the folder of its events file | `props_folder` of the model, or a file named for one thing |
+| A model's place in the game | the file it came from, when that lies inside the game folder | "GLB goes to" in Settings, which is `game` in `PATCH` |
+| The game folder | none | the setting `game_dir` |
+| The library and the logs | `workspace\` and `logs\` in the app's folder | moving the app's folder |
+| The folder the AI works in | `workspace\ai` in the app's folder | the setting `ai_workspace_root` |
+| An AI program | found on the PATH and where it is usually installed | the setting `ai.<name>.program` |
+| The port | a free one, kept from then on | `--port` |
 
 ## Settings
 
@@ -182,7 +233,7 @@ An empty value goes back to the default. These also work while the app is runnin
 | Name | What it is |
 |---|---|
 | `blender` | Blender's program file. Found by itself when not set. |
-| `game_dir` | The game project that "Send to game" copies models into. |
+| `game_dir` | The game project that "Send to game" copies models into. A model whose GLB is inside it needs no other setting for that. |
 | `ai_provider` | The AI that works on notes: `codex`, `claude`, `antigravity`, `gemini`, `custom`, or empty for none. |
 | `ai.codex.program`, `ai.codex.model`, `ai.codex.effort` | Codex's program, model and effort. Found by itself, and its own choices, when not set. |
 | `ai.claude.program`, `ai.claude.model`, `ai.claude.effort` | The same for Claude Code. |
@@ -192,7 +243,8 @@ An empty value goes back to the default. These also work while the app is runnin
 | `ai.custom.command`, `ai.custom.model` | The user's own command line, and what stands for `{model}` in it. |
 | `ai_workspace_root` | The folder the AI works in. |
 | `hide_user_name` | `on` or `off`: keep the user's Windows name from the AI. On by default. |
-| `checker_dir`, `modeling_scripts_dir` | Other copies of the tools in `tools/`. Rarely changed. |
+| `open_maximized` | `on` or `off`: open the app's window filling the screen. On by default. |
+| `checker_dir`, `modeling_scripts_dir` | Other copies of the tools in `tools/`, used in place of the app's own. Rarely changed. A model without a checker config of its own is always checked by the app's own copy. |
 
 ## AI edits, and what leaves the PC
 

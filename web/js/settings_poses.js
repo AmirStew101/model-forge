@@ -3,7 +3,7 @@
 import {changeModel} from "./actions.js";
 import {buildBoneSelect} from "./bones.js";
 import {buildNumber, buildText} from "./controls.js";
-import {el, setOff, tip} from "./dom.js";
+import {el, fillField, setOff, tip} from "./dom.js";
 import {state} from "./state.js";
 import {OFF} from "./tips_text.js";
 
@@ -39,6 +39,10 @@ export function buildTestPoses() {
 		}
 		try {
 			await changeModel({test_poses: Object.keys(poses).length > 0 ? poses : null});
+			// The lines that say everything are kept now, so what their fields hold is no longer unsaved.
+			for (const {element} of lines.filter((line) => line.pose && line.bone)) {
+				element.querySelectorAll("input").forEach((input) => fillField(input, input.value));
+			}
 		}
 		catch (failure) {
 			error.textContent = failure.message;
@@ -86,7 +90,8 @@ export function buildTestPoses() {
 			draw();
 			save();
 		};
-		return el("div", {className: "pose-line"}, name, bone, el("span", {className: "turns"}, ...turns), remove);
+		line.element = el("div", {className: "pose-line"}, name, bone, el("span", {className: "turns"}, ...turns), remove);
+		return line.element;
 	}
 
 	/** Draw the lines again. */

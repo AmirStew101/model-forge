@@ -7,6 +7,9 @@ import * as THREE from "three";
 
 /** Color of the selected parts and how strongly it covers the model's own. */
 const TINT = new THREE.Color(0x35e0c0);
+
+/** Color of parts at fault. */
+const FAULT_TINT = new THREE.Color(0xff3b30);
 const TINT_STRENGTH = 0.55;
 
 /** How bright the rest of the model stays while parts are selected. */
@@ -18,6 +21,7 @@ export class PartTint {
 		this.meshes = meshes;
 		/** 1 while parts are selected, else 0; shared by all materials. */
 		this.amount = {value: 0};
+		this.color = {value: TINT};
 		const materials = new Set(meshes.flatMap((mesh) => mesh.material));
 		materials.forEach((material) => this.extend(material));
 	}
@@ -26,7 +30,7 @@ export class PartTint {
 	extend(material) {
 		material.onBeforeCompile = (shader) => {
 			shader.uniforms.tintAmount = this.amount;
-			shader.uniforms.tintColor = {value: TINT};
+			shader.uniforms.tintColor = this.color;
 			shader.vertexShader = shader.vertexShader
 				.replace("#include <common>", "#include <common>\nattribute float partWeight;\nvarying float vPartWeight;")
 				.replace("#include <begin_vertex>", "#include <begin_vertex>\nvPartWeight = partWeight;");
@@ -57,6 +61,7 @@ export class PartTint {
 	/** Color these meshes all over. */
 	showMeshes(chosen) {
 		this.amount.value = 1;
+		this.color.value = TINT;
 		for (const mesh of this.meshes) {
 			const partWeight = this.weightsOf(mesh);
 			partWeight.array.fill(chosen.has(mesh) ? 1 : 0);
@@ -64,8 +69,9 @@ export class PartTint {
 		}
 	}
 
-	/** Color what these bones move. An empty set shows the model as it is. */
-	show(bones) {
+	/** Color what these bones move, with `isFault` in the color of a fault. An empty set shows the model as it is. */
+	show(bones, isFault = false) {
+		this.color.value = isFault ? FAULT_TINT : TINT;
 		this.amount.value = bones.size > 0 ? 1 : 0;
 		if (bones.size === 0) {
 			return;

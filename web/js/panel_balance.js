@@ -6,6 +6,7 @@ import {setMenu} from "./menu.js";
 import {findingMenu} from "./menus.js";
 import {jobOf, measureReason} from "./off.js";
 import {seekClipFrame} from "./player.js";
+import {afterPress} from "./redraw.js";
 import {currentFrame, guarded, setState, state, toSourceFrame, watch} from "./state.js";
 import {TIPS} from "./tips_text.js";
 
@@ -92,7 +93,7 @@ export function buildBalance(root) {
 		drawNow();
 	}
 
-	watch(["physics", "clipName", "version", "model", "balance", "jobs", "tab"], draw);
+	watch(["physics", "clipName", "version", "model", "balance", "jobs", "tab"], () => afterPress(draw));
 	watch(["time", "retime"], drawNow);
 	draw();
 }

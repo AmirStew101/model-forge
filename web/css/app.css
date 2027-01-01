@@ -247,22 +247,34 @@ kbd {
 	max-width: 230px;
 }
 
-#topbar .message {
-	flex: 1;
-	min-width: 0;
+/* It wraps, so that it can be read in full in a window of any width. */
+.message {
 	display: flex;
-	align-items: center;
-	color: var(--dim);
+	align-items: baseline;
+	gap: 4px;
 }
 
 .message span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
-#topbar .message.error {
+.message.error {
 	color: var(--fault);
+}
+
+/* They stay together when the bar goes on to a second line. */
+.topbar-icons {
+	margin-left: auto;
+	display: flex;
+	gap: 8px;
+}
+
+/* The window's own title says it too, and the buttons need the room. */
+@media (max-width: 1100px) {
+	#topbar h1 {
+		display: none;
+	}
 }
 
 .jobs {
@@ -273,7 +285,7 @@ kbd {
 }
 
 .jobs span {
-	max-width: 200px;
+	max-width: 260px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -548,10 +560,31 @@ kbd {
 	background: #17191ccc;
 }
 
-.view-buttons {
+/* Over the picture: the buttons of the view, and under them what the app is doing and has to say. */
+.view-top {
 	position: absolute;
-	top: 8px;
-	left: 8px;
+	z-index: 1;
+	inset: 8px 8px auto;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	pointer-events: none;
+}
+
+.view-top > * {
+	pointer-events: auto;
+}
+
+.view-top > :is(.jobs, .message) {
+	max-width: 100%;
+	padding: 4px 10px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	background: #17191cee;
+}
+
+.view-buttons {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
@@ -751,6 +784,10 @@ kbd {
 	height: 5px;
 	border-radius: 2px;
 	background: var(--fault);
+}
+
+.fault-bar.picked {
+	outline: 1px solid var(--text);
 }
 
 .pins {
@@ -1075,13 +1112,59 @@ dl {
 	margin-top: 10px;
 }
 
-.accepted {
+.fault-entry {
+	margin-bottom: 12px;
+}
+
+.fault-entry .fault-row {
+	margin-bottom: 0;
+}
+
+.fault-row[aria-current="true"] {
+	background: #ec5f5733;
+}
+
+.fault-buttons {
+	display: flex;
+	gap: 6px;
+	margin-top: 4px;
+}
+
+.fault-buttons:empty {
+	display: none;
+}
+
+.fault-card {
+	padding: 8px 10px;
+	border-left: 3px solid var(--fault);
+	background: var(--back);
+}
+
+.fault-now {
+	color: #5fd07a;
+	font-variant-numeric: tabular-nums;
+}
+
+.fault-now.past {
+	color: var(--fault);
+}
+
+.ignored {
 	margin-top: 16px;
 }
 
-.accepted .fault-row {
+.ignored summary {
+	margin-bottom: 8px;
+	cursor: pointer;
+}
+
+.ignored .fault-row {
 	border-left-color: var(--line);
 	color: var(--dim);
+}
+
+.fix-answer p {
+	margin: 6px 0;
 }
 
 .row[aria-disabled="true"] {
@@ -1439,9 +1522,19 @@ dd {
 .prop {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
+	gap: 6px;
 	margin-bottom: 4px;
+}
+
+.prop span {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.place-buttons {
+	display: flex;
+	gap: 6px;
 }
 
 .prop-buttons {
@@ -1622,6 +1715,11 @@ dd {
 .setting > p {
 	grid-column: 2;
 	margin: 3px 0 0;
+}
+
+/* A line about the two rows over it, in line with their fields. */
+.hint.tools-in-use {
+	margin: 0 0 12px 182px;
 }
 
 .setting > p:empty {
@@ -1877,6 +1975,15 @@ input[aria-disabled="true"], .switch[aria-disabled="true"] {
 .prop-line b {
 	min-width: 140px;
 	font-weight: 600;
+}
+
+.props-look {
+	margin-top: 16px;
+}
+
+.prop-folder {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .prop-line-buttons {
@@ -2256,7 +2363,7 @@ nav .app-version {
 }
 
 .no-model #clips > .left-tab, .no-model #panels > .panel, .no-model #timeline > :not(.no-model-line),
-.no-model #viewport > :not(.no-model-middle) {
+.no-model #viewport > :not(.no-model-middle, .view-top), .no-model .view-buttons {
 	display: none;
 }
 
@@ -2366,6 +2473,14 @@ nav .app-version {
 	padding: 6px 10px;
 	background: #3a2f22;
 	border-bottom: 1px solid var(--hit);
+}
+
+/* A held reload is told over an open window and Browse, at the foot of the page, clear of the window's head. */
+body:has(> #dialog:not([hidden])) > #update.held {
+	position: fixed;
+	inset: auto 0 0;
+	z-index: 12;
+	border-top: 1px solid var(--hit);
 }
 
 .problem {

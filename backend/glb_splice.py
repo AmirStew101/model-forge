@@ -9,7 +9,7 @@ from typing import Any, BinaryIO
 import numpy as np
 
 from backend.common import ForgeError
-from backend.glb import BINARY_CHUNK, JSON_CHUNK, TYPES, WIDTHS
+from backend.glb import BINARY_CHUNK, JSON_CHUNK, TYPES, WIDTHS, Glb, clip_name
 from backend.pose_change import BoneChange, Span, with_keys
 
 BONE_PATHS = ("translation", "rotation", "scale")
@@ -17,9 +17,18 @@ COPY_BLOCK = 4 * 1024 * 1024
 # How many seconds apart two ends may be and still be the same.
 SAME_TIME = 0.0005
 FLOAT = 5126
+# What a bone has where its node says nothing.
 REST = {"rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.0]}
 
 Track = tuple[str, str]
+# The turn and the place of each bone, by its name.
+Pose = dict[str, tuple[np.ndarray, np.ndarray]]
+
+
+def find_clip(doc: dict[str, Any], name: str) -> dict[str, Any] | None:
+    """The animation that the app calls by this name, or None. One without a name in the file is left without."""
+    entries = enumerate(doc.get("animations", []))
+    return next((entry for number, entry in entries if clip_name(entry, number) == name), None)
 
 
 class GlbFile:
@@ -69,7 +78,7 @@ class GlbFile:
 
     def animation(self, name: str) -> dict[str, Any] | None:
         """The animation of this name, or None."""
-        return next((entry for entry in self.doc.get("animations", []) if entry.get("name") == name), None)
+        return find_clip(self.doc, name)
 
     def node_name(self, index: int) -> str:
         """The name of a node, or its number when it has none."""
@@ -129,7 +138,7 @@ class Splicer:
         lacking = sorted({name for name, _path in taken if name not in self._nodes})
         if lacking:
             raise ForgeError(f"The current file has no bone called {', '.join(lacking)}.")
-        target = next((entry for entry in self.doc.get("animations", []) if entry.get("name") == clip), None)
+        target = find_clip(self.doc, clip)
         if target is None:
             target = {"name": clip, "channels": [], "samplers": []}
             self.doc.setdefault("animations", []).append(target)
@@ -156,7 +165,7 @@ class Splicer:
         `turns` are the seconds at which the speed changes. A moving track without a key there gets one, in line with
         the keys around it. No other value is added or changed.
         """
-        target = next((entry for entry in self.doc.get("animations", []) if entry.get("name") == clip), None)
+        target = find_clip(self.doc, clip)
         if target is None:
             raise ForgeError(f"The current file has no clip called {clip}.")
         for channel in target["channels"]:
@@ -165,7 +174,7 @@ class Splicer:
 
     def pose(self, clip: str, changes: list[BoneChange], span: Span, fps: float) -> None:
         """Change some bones' tracks in a clip by the pose rule. A track that is missing is made from the rest pose."""
-        target = next((entry for entry in self.doc.get("animations", []) if entry.get("name") == clip), None)
+        target = find_clip(self.doc, clip)
         if target is None:
             raise ForgeError(f"The current file has no clip called {clip}.")
         tracks = {self.base.track(channel): channel for channel in target["channels"] if "node" in channel["target"]}
@@ -398,6 +407,23 @@ class Splicer:
             output.write(block)
             left -= len(block)
         output.write(b"\0" * output_padding)
+
+
+def own_pose(glb: Path, clip: str, frame: float, fps: float) -> Pose:
+    """The turn and the place of every bone in its parent at a frame of a clip."""
+    with Glb(glb) as opened:
+        nodes = opened.doc["nodes"]
+        joints = {joint for skin in opened.doc.get("skins", []) for joint in skin["joints"]}
+        rest = {nodes[joint].get("name", str(joint)): nodes[joint] for joint in sorted(joints)}
+        found = {name: {path: np.array(node.get(path, REST[path]), dtype=float) for path in REST} for name, node in rest.items()}
+        animation = next(animation for animation in opened.animations if animation.name == clip)
+        for channel in animation.channels:
+            if channel.node in found and channel.path in REST:
+                frames = opened.read(channel.times).ravel() * fps
+                found[channel.node][channel.path] = track_value(
+                    frames, opened.read(channel.values), frame, channel.path == "rotation"
+                )
+    return {name: (paths["rotation"], paths["translation"]) for name, paths in found.items()}
 
 
 def track_value(frames: np.ndarray, values: np.ndarray, frame: float, is_turn: bool) -> np.ndarray:

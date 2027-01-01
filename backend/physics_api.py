@@ -69,9 +69,8 @@ class Physics:
             LOGS / f"physics-{job_id}{end}" for end in (".log", "-clips.json", "-props.json", ".json"))
         write_json(asked, names)
         write_json(held, self._props(model_id, number, names))
-        settings = self._settings.all()
-        command = [settings["python_numpy"], "-m", "backend.physics", str(folder / "model.glb")]
-        command += ["--checker-dir", settings["checker_dir"], "--clips", str(asked), "--out", str(report_file)]
+        command = [self._settings.all()["python_numpy"], "-m", "backend.physics", str(folder / "model.glb")]
+        command += ["--checker-dir", str(self._settings.tool_folder("checker_dir")), "--clips", str(asked), "--out", str(report_file)]
         command += ["--props", str(held)]
         command += ["--fps", str(self._library.info(model_id, number)["fps"])]
         for option, path in self._files(model_id).items():

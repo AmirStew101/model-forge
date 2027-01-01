@@ -8,16 +8,27 @@ from backend.clip_events import beat_frames, first_hit
 from backend.clips import match_hits, read_beats
 from backend.time_map import TimeMap
 
-# Whole numbers that are no frame of this clip: rates, counts, lengths, and frames of another clip.
+# Whole numbers that are no frame of this clip: rates, counts, lengths, frames of another clip, and what a game's call
+# is given.
 NOT_FRAMES = re.compile(
-    r"hz|fps|pose|strike|index|count|number|id|samples|(target|from|to)_.*|.*(metres|seconds|blend).*|.*_m"
+    r"arguments|hz|fps|pose|strike|index|count|number|id|samples|(target|from|to)_.*|.*(metres|seconds|blend).*|.*_m"
 )
 SHORTEST_TABLE = 3
 
 
-def retime_entry(old: dict[str, Any], time_map: TimeMap, fps: float, end: float) -> tuple[dict[str, Any], list[str]]:
-    """Return a clip's entry with every frame moved, and what the user should know. `end` is the new length in seconds."""
-    last = old.get("last_frame", round(end * fps))
+def retime_entry(
+    old: dict[str, Any],
+    time_map: TimeMap,
+    fps: float,
+    last: float,
+    end: float,
+) -> tuple[dict[str, Any], list[str]]:
+    """Return a clip's entry with every frame moved, and what the user should know.
+
+    `last` is the clip's last frame before the retime, for an entry that does not say it. `end` is when the clip ends
+    after it, in seconds.
+    """
+    last = last if old.get("last_frame") is None else old["last_frame"]
     new = move_frames(copy.deepcopy(old), "", time_map, last)
     remarks = open_closed_windows(old, new, time_map.whole(last))
     if "duration_seconds" in old:
@@ -46,7 +57,10 @@ def move_frames(value: Any, name: str, time_map: TimeMap, last: float) -> Any:
         return [move_frames(inner, name, time_map, last) for inner in value]
     if type(value) is int and 0 <= value <= last:
         return time_map.whole(value)
-    if type(value) is float and name.startswith("frame") and 0 <= value <= last:
+    if type(value) is float and name == "last_frame":
+        return time_map.whole(value) if value.is_integer() else round(time_map.frame(value), 4)
+    # The last frame is a rounded one, so the clip may end up to half a frame after it.
+    if type(value) is float and name.startswith("frame") and 0 <= value <= last + 0.5:
         return round(time_map.frame(value), 4)
     return value
 
