@@ -3,13 +3,13 @@ import time
 import zipfile
 from pathlib import Path
 
-from backend.common import ROOT
+from backend.common import APP_VERSION, ROOT
 from backend.privacy import what_is_private
 
 DIST = ROOT / "dist"
 TOP = "ModelForge"
 SHIPPED_FILES = (
-    "run.py", "requirements.txt", "README.md", "AGENTS.md", "CLAUDE.md", "Model Forge.exe", "Model Forge.bat", ".gitignore", ".gitattributes", "LICENSE",
+    "run.py", "requirements.txt", "README.md", "AGENTS.md", "CLAUDE.md", "Model Forge.exe", "Model Forge.bat", ".gitignore", ".gitattributes", "LICENSE", "VERSION",
 )
 SHIPPED_FOLDERS = ("backend", "engine", "web", "launcher", "tools", "samples")
 # Inside those folders: what Python and Blender leave behind.
@@ -45,7 +45,7 @@ def pack() -> int:
         print("\n".join(f"  {path.relative_to(ROOT)} {REASONS[found]}" for path, found in refused))
         return 1
     DIST.mkdir(exist_ok=True)
-    target = DIST / f"ModelForge-{time.strftime('%Y-%m-%d')}.zip"
+    target = DIST / f"ModelForge-{APP_VERSION}.zip"
     draft = target.with_suffix(".tmp")
     with zipfile.ZipFile(draft, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in files:

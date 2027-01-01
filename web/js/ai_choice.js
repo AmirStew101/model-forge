@@ -21,6 +21,8 @@ function describeProvider(settings, isShort) {
 		return ["Notes cannot be sent to an AI. Everything else works."];
 	}
 	const {problem, containment, sends, adds, not_proven: unproven} = chosen;
+	// A step that is not done says what stops the program, right above this, with the control that puts it right.
+	const isSaid = (chosen.steps ?? []).some(({state}) => state !== "done");
 	const main = [
 		buildLine("ai_kept", `${containment.title}.`, containment.text),
 		buildLine("ai_sends", "What it sends.", sends),
@@ -29,7 +31,7 @@ function describeProvider(settings, isShort) {
 		return main;
 	}
 	return [
-		problem && el("p", {className: "ai-problem", textContent: problem}),
+		problem && !isSaid && el("p", {className: "ai-problem", textContent: problem}),
 		...main,
 		adds && buildLine("ai_adds", "What it adds.", adds),
 		unproven && buildLine("ai_unproven", "Not tried out yet.", unproven),

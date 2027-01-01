@@ -210,8 +210,11 @@ kbd {
 }
 
 /* Top bar */
+/* Its buttons go on to a second line only when they do not fit even with the version names at their narrowest, so
+   that none is out of reach in a narrow window. */
 #topbar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	padding: 6px 10px;
@@ -223,9 +226,10 @@ kbd {
 	flex: none;
 }
 
-/* The version names give way first when the bar gets full. */
+/* The version names give way first when the bar gets full: they count as narrow when the bar decides whether to go
+   on to a second line, and take the room that is left up to their widest. */
 #topbar > .version-picker {
-	flex: 0 1 auto;
+	flex: 1 1 90px;
 	min-width: 90px;
 }
 
@@ -2230,6 +2234,13 @@ input[aria-disabled="true"], .switch[aria-disabled="true"] {
 .settings nav .setup-link {
 	width: 100%;
 	margin-top: 18px;
+}
+
+/* Which version is running, under the tabs of Settings and the subjects of Help */
+nav .app-version {
+	margin: 14px 0 0;
+	padding: 0 8px;
+	font-size: 12px;
 }
 
 /* An empty library */

@@ -12,6 +12,8 @@ WEB = ROOT / "web"
 WORKSPACE = Path(os.environ.get("MODEL_FORGE_WORKSPACE") or ROOT / "workspace")
 LOGS = Path(os.environ.get("MODEL_FORGE_LOGS") or ROOT / "logs")
 NAMES_IN_TEXT = 6
+# The app's version, from the one file that holds it. The launcher and the name of a packed copy take it from there too.
+APP_VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 class ForgeError(Exception):

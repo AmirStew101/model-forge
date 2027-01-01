@@ -24,7 +24,7 @@ from backend.alive import Windows
 from backend.audit import Audits
 from backend.browse import browse
 from backend.checker import Checker
-from backend.common import ROOT, WEB, ForgeError
+from backend.common import APP_VERSION, ROOT, WEB, ForgeError
 from backend.edits import Edits
 from backend.first_steps import FirstSteps
 from backend.imports import Imports
@@ -289,8 +289,8 @@ def stop() -> dict[str, bool]:
 
 @app.get("/api/version")
 def get_version() -> dict[str, Any]:
-    """Whether the app's files have changed since it was started."""
-    return version.state()
+    """Whether the app's files have changed since it was started, and as `app` the version that is running."""
+    return {**version.state(), "app": APP_VERSION}
 
 
 @app.post("/api/restart")

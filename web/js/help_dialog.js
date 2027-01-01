@@ -1,5 +1,6 @@
 // The Help window: the subjects on the left and the page of the chosen one beside them.
 
+import {buildVersionLine} from "./app_version.js";
 import {buildDialogHead, openDialog} from "./dialogs.js";
 import {el, tip} from "./dom.js";
 import {HELP} from "./help_text.js";
@@ -31,7 +32,7 @@ export function showHelp() {
 		buttons.forEach((button) => button.setAttribute("aria-current", String(button.textContent === title)));
 	}
 
-	const columns = el("div", {className: "help-columns"}, el("nav", {}, ...buttons), page);
+	const columns = el("div", {className: "help-columns"}, el("nav", {}, ...buttons, buildVersionLine()), page);
 	openDialog(el("div", {className: "window help"}, buildDialogHead("Help"), columns));
 	read(lastRead);
 }

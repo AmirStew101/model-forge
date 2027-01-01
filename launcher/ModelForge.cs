@@ -9,7 +9,6 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Model Forge")]
 [assembly: AssemblyProduct("Model Forge")]
-[assembly: AssemblyVersion("1.0.0.0")]
 
 internal static class ModelForge
 {

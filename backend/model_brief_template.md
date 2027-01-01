@@ -46,7 +46,7 @@ with Engine(blend=r"$job\work.blend", blender=r"$blender") as engine:
     print(engine.call("run_script", path=r"$job\my_script.py"))
     engine.call("save", blend=r"$job\out\model.blend")
 ```
-
+$start_line
 A script gives its answer in a variable called `RESULT`. The engine's other commands are the functions marked `@command` in `engine\actions.py`, `engine\export.py`, `engine\session.py` and `engine\view.py`.
 
 ## What to leave in `$job\out\`

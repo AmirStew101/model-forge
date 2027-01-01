@@ -235,7 +235,7 @@ With `hide_user_name` on, the app does not give the AI a file or a folder that s
 
 Models, notes and settings are in `workspace/`, logs in `logs/`. Never delete `workspace/`, commit it, or copy it anywhere without being asked.
 
-To give the app to someone else: `python run.py --pack` writes `dist\ModelForge-<date>.zip` without the user's data. It refuses, naming the files, when one of them shows the user's name or holds a key.
+To give the app to someone else: `python run.py --pack` writes `dist\ModelForge-<version>.zip` without the user's data. It refuses, naming the files, when one of them shows the user's name or holds a key.
 
 ## Updating the app
 

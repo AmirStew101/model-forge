@@ -38,6 +38,8 @@ MARKS = {"ok": "ok      ", "missing": "MISSING ", "optional": "optional"}
 def read_arguments() -> argparse.Namespace:
     """Read the command line."""
     parser = argparse.ArgumentParser(description="Start Model Forge, or set it up. Without an option it starts in its own window.")
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    parser.add_argument("--version", action="version", version=f"Model Forge {version}", help="show the app's version")
     parser.add_argument("--setup", action="store_true", help="install what the app needs into .venv, then show the check")
     parser.add_argument("--shortcut", action="store_true", help="make a Desktop shortcut; alone or with --setup")
     parser.add_argument("--check", action="store_true", help="show what the app needs and what of it is there; exit code 0 when it can run")

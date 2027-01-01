@@ -209,6 +209,11 @@ def rules_line(rules: str) -> str:
     return f"\n{rules}\n" if rules else ""
 
 
+def start_line(job: str, rules: str) -> str:
+    """How to start a script of its own, for an AI kept by rules: its shell takes that one form, and it has to see it."""
+    return f"\nStart such a script from this folder with `{PYTHON_NAME} {job}\\run.py`, under whatever name you gave it.\n" if rules else ""
+
+
 def shell_call(program: str, name: str, rules: str) -> str:
     """How a brief writes a call of one of the job's programs: by its plain name for an AI kept by rules, else by its path."""
     return name if rules else f'& "{program}"'
@@ -260,6 +265,7 @@ def write_model_brief(
         clips_line=clips_line,
         ref_lines="- `ref\\limits.json`: this character's joint limits.\n" if has_limits else "",
         rules_line=rules_line(rules),
+        start_line=start_line(f"jobs\\{job.name}", rules),
         python=programs["python"],
         blender=programs["blender"],
     )

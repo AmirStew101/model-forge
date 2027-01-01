@@ -1,6 +1,7 @@
 // The Settings window: a tab for each group of settings, down its left side.
 
 import {getSettings} from "./api.js";
+import {buildVersionLine} from "./app_version.js";
 import {buildDialogHead, openDialog} from "./dialogs.js";
 import {el, isOff, setOff, tip} from "./dom.js";
 import {buildAi, buildPrograms} from "./settings_app.js";
@@ -69,6 +70,7 @@ export async function showSettings(name = state.page.settingsTab) {
 		el("p", {className: "dim", textContent: state.model?.name ?? "The model"}),
 		...own,
 		setup,
+		buildVersionLine(),
 	);
 	openDialog(el("div", {className: "window settings"}, buildDialogHead("Settings"), el("div", {className: "columns"}, list, page)));
 	const index = Math.max(0, TABS.findIndex((tab) => tab.name === name));

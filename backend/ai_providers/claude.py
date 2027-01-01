@@ -13,7 +13,9 @@ Where each option comes from:
 Real jobs have been run with these options, on Claude Code 2.1.329 with Sonnet. They showed two things about its
 PowerShell tool. A rule with a wildcard is taken for a command that starts with a plain name, and never for
 `& "a path" ...`, so the rules and the brief call the job's programs by name. And a command its rules refuse does not
-end the run, as long as the brief has said what the rules allow.
+end the run, but its refusal reads "Permission to use PowerShell has been denied", which the AI can take for the whole
+shell and give up. So the brief says what the rules allow, and a run that stopped at a refusal with nothing done is
+taken up again in the same conversation.
 
 The options that skip or bypass Claude Code's permission checks are never used. The user's own hooks stay on.
 """
@@ -75,7 +77,7 @@ class ClaudeCode(Provider):
         rules = task.rules.with_suffix(".json")
         rules.write_text(json.dumps(allowed()), encoding="utf-8")
         command = [
-            task.program, "-p", PROMPT, "--output-format", "stream-json", "--verbose",
+            task.program, "-p", task.reminder or PROMPT, "--output-format", "stream-json", "--verbose",
             "--permission-mode", "dontAsk", "--permission-prompts", "none", "--tools", TOOLS,
             "--settings", str(rules), "--strict-mcp-config", "--no-chrome", "--disable-slash-commands",
         ]
@@ -88,6 +90,16 @@ class ClaudeCode(Provider):
     def environment(self, task: Task) -> dict[str, str]:
         """As for every program, and with the PowerShell tool on, because the brief's commands are PowerShell."""
         return {**outside_claude(super().environment(task)), "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}
+
+    def after_refusal(self, outcome: Outcome) -> str | None:
+        """Go on in the same conversation when it stopped at a refusal: it can take one refused command for a shell switched off."""
+        if not outcome.refused or not outcome.session:
+            return None
+        return (
+            f"Only this was refused: {outcome.refused[-1]}. Your shell still runs commands that start with `{PYTHON_NAME}` or "
+            f"`{BLENDER_NAME}`, which for this job are Blender's own Python and Blender. Read and search with your file tools, "
+            "and go on with the brief until its work is done."
+        )
 
     def read(self, task: Task) -> Outcome:
         """The session from its first event, and its answer and refusals from the last."""

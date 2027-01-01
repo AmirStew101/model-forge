@@ -460,6 +460,7 @@ export const TIPS = {
 		text: "Opens a window where you sign in to this program. The app notices by itself when you have.",
 	},
 	ai_step_switch: {name: "Trust the folder", text: "Lets this AI work in its work folder. It refuses a folder it does not trust."},
+	app_version: {name: "Version", text: "Which version of Model Forge is running."},
 	ai_steps_show: {name: "Show steps", text: "Shows what this AI needed, for example to sign in with another account."},
 	ai_kept: {name: "Where it can write", text: "How well this program is kept inside the work folder."},
 	ai_adds: {name: "What it adds", text: "What this program puts into its work by itself, which the app does not control."},

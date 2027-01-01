@@ -28,8 +28,9 @@ NAMED_RULES = (
 # For a program that goes on after a refusal. Without this, an AI whose first command of another kind is refused takes
 # its shell for switched off and gives up.
 TOLD_RULES = (
-    f"{NAMED_RULES} A command that starts with `&` or with a path is refused, and so is any other shell command. A refused "
-    "command is no reason to stop: read and search with the file tools, and run Python and Blender by those names."
+    f"{NAMED_RULES} A command that starts with `&` or with a path is refused, and so is any other shell command. Such a "
+    "refusal can read as if the whole shell were refused: it is only that one command, and the two names still run. So a "
+    "refused command is no reason to stop: read and search with the file tools, and run Python and Blender by those names."
 )
 
 

@@ -53,6 +53,7 @@ python run.py --set name=value   change settings; an empty value goes back to th
 python run.py --restart          start it again, after its files were replaced
 python run.py --selftest         prove that everything works, on a temporary library
 python run.py --pack             write a copy to give away, in dist
+python run.py --version          show the app's version
 python run.py --no-window        start only the server
 python run.py --port N           use this port; without it, the one it used last or the next free one
 ```
